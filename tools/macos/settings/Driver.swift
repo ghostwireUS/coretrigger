@@ -150,10 +150,12 @@ final class Model: ObservableObject {
     @Published var playNote: String?
 
     var wantsPicture = false
+    var wantsButtons = false
 
     private let queue = DispatchQueue(label: "driver")
     private var timer: Timer?
     private var asking = false
+    private var nextAsk = Date.distantPast
     private var pending: [Change] = []
     private var sending = false
     private var lastSeenGuns = Date.distantPast
@@ -185,7 +187,10 @@ final class Model: ObservableObject {
 
     private func tick() {
         flush()
-        guard !asking else { return }
+        guard !asking, Date() >= nextAsk else { return }
+        // Asking costs the driver time it could spend tracking, so only often while it shows.
+        let watched = NSApp.isActive && NSApp.windows.contains { $0.isVisible && $0.occlusionState.contains(.visible) }
+        nextAsk = Date().addingTimeInterval(!watched && phase != .starting ? 1 : wantsPicture || wantsButtons ? 0.05 : 0.4)
         asking = true
         let picture = wantsPicture
         queue.async {

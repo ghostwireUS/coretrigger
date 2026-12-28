@@ -328,7 +328,13 @@ struct AimPage: View {
                             range: 0...0.8, step: 0.05,
                             text: { $0 == 0 ? "Off" : $0 < 0.3 ? "Quick" : $0 < 0.6 ? "Balanced" : "Very steady" },
                             save: { model.saveDisplay("hover_smoothing", ((1 - $0) * 100).rounded() / 100) })
-            } footer: { Text("Steadier hides hand shake but follows fast moves a little later.") }
+                Toggle("Predict fast moves", isOn: Binding(
+                    get: { model.display["aim_lead"] as? Double ?? 1 > 0 },
+                    set: { model.saveDisplay("aim_lead", $0 ? 1.0 : 0.0) }))
+            } footer: {
+                Text("Steadier hides hand shake but follows fast moves a little later. Predicting sends the aim "
+                    + "slightly ahead while the gun is moving, to make up for the camera’s delay.")
+            }
         }
         .formStyle(.grouped)
         .onAppear { model.wantsPicture = true }
@@ -408,7 +414,9 @@ struct ButtonsPage: View {
     @State private var confirming = false
 
     var body: some View {
-        if model.gun == nil { NoGun() } else { page }
+        Group { if model.gun == nil { NoGun() } else { page } }
+            .onAppear { model.wantsButtons = true }
+            .onDisappear { model.wantsButtons = false }
     }
 
     private func action(_ b: GunButton, _ slot: String) -> String {

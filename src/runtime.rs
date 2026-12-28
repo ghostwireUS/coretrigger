@@ -71,6 +71,8 @@ pub struct TrackerOptions {
     /// Aim tracker blend weight for a four-edge solve (config: display.hover_smoothing;
     /// 1 = off); weaker solves are smoothed harder.
     pub hover_smoothing: f64,
+    /// Camera frames to send the aim ahead by (config: display.aim_lead; 0 = off).
+    pub aim_lead: f64,
     /// Requested mmap buffer count (V4L2 only).
     pub buffers: u32,
     /// Stop after this many frames; 0 = until `stop` is set.
@@ -200,6 +202,8 @@ pub struct HoverSmoother {
     /// Position blend weight for a four-edge solve (1 = no smoothing); weaker solves use
     /// a fraction of it.
     pub factor: f64,
+    /// Frames to look ahead by.
+    lead: f64,
     pos: Option<[f64; 2]>,
     vel: [f64; 2],
 }
@@ -210,9 +214,30 @@ impl HoverSmoother {
         Self {
             reset,
             factor: factor.clamp(0.05, 1.0),
+            lead: 0.0,
             pos: None,
             vel: [0.0, 0.0],
         }
+    }
+
+    /// Give out where the aim will be `frames` frames from now instead of where it is.
+    #[must_use]
+    pub fn leading(self, frames: f64) -> Self {
+        Self {
+            lead: frames.clamp(0.0, 2.0),
+            ..self
+        }
+    }
+
+    /// `at` moved ahead. A still hand is left alone: its speed is only noise, and looking ahead
+    /// would add to it.
+    fn ahead(&self, at: [f64; 2]) -> [f64; 2] {
+        /// Speeds, in screen percent per frame, at which looking ahead starts and is in full.
+        const FROM: f64 = 0.08;
+        const FULL: f64 = 0.3;
+        let speed = self.vel[0].hypot(self.vel[1]);
+        let k = self.lead * ((speed - FROM) / (FULL - FROM)).clamp(0.0, 1.0);
+        [at[0] + self.vel[0] * k, at[1] + self.vel[1] * k]
     }
 
     pub fn filter(&mut self, aim: [f64; 2], support: Support) -> [f64; 2] {
@@ -237,7 +262,7 @@ impl HoverSmoother {
         let out = [pred[0] + alpha * r[0], pred[1] + alpha * r[1]];
         self.vel = [self.vel[0] + beta * r[0], self.vel[1] + beta * r[1]];
         self.pos = Some(out);
-        out
+        self.ahead(out)
     }
 
     /// Tracking was lost: start afresh on the next aim.
@@ -393,7 +418,7 @@ pub fn run_tracker_with(
     let mut corrupt = 0u64;
     let mut corrupt_window = 0u64;
     let mut last_corrupt_report = Instant::now();
-    let mut smoother = HoverSmoother::new(4.0, opts.hover_smoothing);
+    let mut smoother = HoverSmoother::new(4.0, opts.hover_smoothing).leading(opts.aim_lead);
     let mut held = 0u64;
     let mut events = 0u64;
     let mut writes = Writes::default();
@@ -494,10 +519,13 @@ pub fn run_tracker_with(
                 sides: q.sides.count_ones(),
                 tabs: q.tabs,
             };
+            // A plain border's fourth side is placed to about 0.1% by its neighbours, so it needs no
+            // more smoothing than the others.
+            let precise = if params.plain { Support { sides: 4, ..support } } else { support };
             raw_aim = candidate;
             aim = candidate
                 .and_then(|a| guard.filter(a, support))
-                .map(|a| smoother.filter(a, support));
+                .map(|a| smoother.filter(a, precise));
             if candidate.is_some() && aim.is_none() {
                 held += 1;
             }
@@ -752,7 +780,7 @@ pub fn run_tracker_with(
         }
     }
     info!(
-        "[{name}] done: frames={} found={} ({:.0}%) proc mean {:.2}ms",
+        "[{name}] done: frames={} found={} ({:.0}%) proc mean {:.2}ms, picture age mean {:.1}ms",
         n,
         found,
         if n > 0 {
@@ -760,7 +788,8 @@ pub fn run_tracker_with(
         } else {
             0.0
         },
-        (proc_sum / n.max(1)).as_secs_f64() * 1000.0
+        (proc_sum / n.max(1)).as_secs_f64() * 1000.0,
+        (age_sum / age_n.max(1)).as_secs_f64() * 1000.0
     );
     Ok(())
 }
@@ -899,6 +928,21 @@ mod tests {
         assert!(lag[39].abs() < lag[5].abs());
         // A flick restarts on the measurement.
         assert_eq!(s.filter([80.0, 60.0], STRONG), [80.0, 60.0]);
+    }
+
+    #[test]
+    fn looking_ahead_leads_a_swing_and_leaves_a_still_hand_alone() {
+        let mut s = HoverSmoother::new(4.0, 0.9).leading(1.0);
+        let mut o = [0.0; 2];
+        for k in 0..40 {
+            o = s.filter([10.0 + f64::from(k), 20.0], STRONG);
+        }
+        assert!((o[0] - 50.0).abs() < 0.1, "a frame ahead of 49: {o:?}");
+        let (mut plain, mut ahead) = (HoverSmoother::new(4.0, 0.9), HoverSmoother::new(4.0, 0.9).leading(1.0));
+        for k in 0..40 {
+            let p = [50.0 + if k % 2 == 0 { 0.1 } else { -0.1 }, 50.0];
+            assert_eq!(plain.filter(p, STRONG), ahead.filter(p, STRONG));
+        }
     }
 
     #[test]

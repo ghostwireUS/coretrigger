@@ -1,7 +1,7 @@
 //! Tracking a plain border: a thin white frame with nothing on it that says which side is which.
 //!
 //! The coded border ([`super::code`]) can be placed from one or two visible sides; a plain one
-//! needs all four. In exchange it can be a thin line. Only its outer edge is measured, where the
+//! needs all four, or three and the places where they stop. In exchange it can be a thin line. Only its outer edge is measured, where the
 //! picture ends and the dark bezel begins, so nothing a game draws inside the frame can move it.
 
 use super::acquire::{
@@ -99,16 +99,34 @@ fn from_blob(view: &View, pts: &[P2], blob: &Blob, mask: (usize, usize)) -> Opti
         .fold([0.0, 0.0], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]);
     let mut lines = rough_sides(view, &hull, centre)?;
     let mut hollow = 0;
+    let mut sides = 0b1111;
     for reach in [6.0, 3.0] {
         let q = corners(&lines)?;
         hollow = 0;
+        let mut lost = None;
         let mut next = lines;
         for side in Side::ALL {
             let i = side as usize;
             // Corners run clockwise from the top left, so side `i` joins corners `i` and `i + 1`.
-            let (line, open) = measure(view, &lines[i], q[i], q[(i + 1) % 4], reach)?;
-            next[i] = line;
-            hollow += u8::from(open);
+            let (a, b) = (q[i], q[(i + 1) % 4]);
+            if let Some((line, open)) = measure(view, &lines[i], a, b, reach) {
+                next[i] = line;
+                hollow += u8::from(open);
+            } else if lost.replace(i).is_some() {
+                return None;
+            }
+        }
+        sides = 0b1111;
+        if let Some(i) = lost {
+            let (before, after) = ((i + 3) % 4, (i + 1) % 4);
+            let from = line_end(view, &next[before], q[before], q[i])?;
+            let to = line_end(view, &next[after], q[(after + 1) % 4], q[after])?;
+            next[i] = Line::through(from, to)?.oriented_away_from(centre);
+            sides &= !(1 << i);
+            let shape = corners(&next)?;
+            if !like_a_screen(&shape, i) || !like_a_screen(&shape, i + 1) {
+                return None;
+            }
         }
         lines = next;
     }
@@ -126,7 +144,7 @@ fn from_blob(view: &View, pts: &[P2], blob: &Blob, mask: (usize, usize)) -> Opti
             clipped: false,
             from_lines: true,
             tabs: 0,
-            sides: 0b1111,
+            sides,
         },
     ))
 }
@@ -168,6 +186,92 @@ fn corners(lines: &[Line; 4]) -> Option<[P2; 4]> {
         bottom.intersect(right)?,
         bottom.intersect(left)?,
     ])
+}
+
+/// Whether side `i` and the one across from it could belong to a screen. From where a gun is
+/// fired the two are never far from the same length or direction.
+fn like_a_screen(q: &[P2; 4], i: usize) -> bool {
+    let along = |k: usize| {
+        let (a, b) = (q[k % 4], q[(k + 1) % 4]);
+        [b[0] - a[0], b[1] - a[1]]
+    };
+    let (a, b) = (along(i), along(i + 2));
+    let (la, lb) = (a[0].hypot(a[1]), b[0].hypot(b[1]));
+    // Going round the frame, sides across from each other run opposite ways.
+    let cos = -(a[0] * b[0] + a[1] * b[1]) / (la * lb).max(1e-9);
+    (0.75..=1.33).contains(&(la / lb.max(1e-9))) && cos > 0.966
+}
+
+/// Where a side that runs from `from` to `to` stops. When a side is too faint to see, which one is
+/// when the screen is far off and seen from an angle, its neighbours still end where it is.
+fn line_end(view: &View, line: &Line, from: P2, to: P2) -> Option<P2> {
+    const STEP: f64 = 0.5;
+    /// How much of the line to judge "lit" by, and how much of it is more than a speck.
+    const RECENT: usize = 24;
+    const RUN: usize = 4;
+    /// This much dark after the last of it, and it has ended. A faint line has breaks in it, so
+    /// all of it is looked at, to a little past where the corner should be; further on there may be
+    /// other lights in line with it.
+    const GAP: usize = 12;
+    const PAST: f64 = 12.0;
+    let len = (to[0] - from[0]).hypot(to[1] - from[1]);
+    if len < MIN_SIDE {
+        return None;
+    }
+    let dir = [(to[0] - from[0]) / len, (to[1] - from[1]) / len];
+    // The line is drawn just inside its outer edge.
+    let foot = |d: f64| {
+        let p = [from[0] + dir[0] * d, from[1] + dir[1] * d];
+        let off = line.signed_dist(p);
+        [p[0] - line.a * off, p[1] - line.b * off]
+    };
+    let lit = |d: f64| {
+        let p = foot(d);
+        [0.0, 0.5, 1.0, 1.5]
+            .into_iter()
+            .filter_map(|n| view.at([p[0] - line.a * n, p[1] - line.b * n]))
+            .fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))))
+    };
+    let dark = |d: f64| {
+        let p = foot(d);
+        view.at([p[0] + line.a * 5.0, p[1] + line.b * 5.0])
+    };
+    let mut recent = std::collections::VecDeque::with_capacity(RECENT);
+    let mut end = None;
+    let (mut run, mut gap) = (0, 0);
+    let mut d = len * 0.5;
+    while d < len + PAST {
+        let (Some(v), Some(room)) = (lit(d), dark(d)) else {
+            // Running out of the picture is not an end.
+            break;
+        };
+        let usual = if recent.is_empty() {
+            v - room
+        } else {
+            #[allow(clippy::cast_precision_loss)]
+            let n = recent.len() as f64;
+            recent.iter().sum::<f64>() / n
+        };
+        if v - room >= usual * 0.5 && v - room >= MIN_CONTRAST * 0.5 {
+            run += 1;
+            if run >= RUN {
+                gap = 0;
+                end = Some(d);
+            }
+            if recent.len() == RECENT {
+                recent.pop_front();
+            }
+            recent.push_back(v - room);
+        } else {
+            run = 0;
+            gap += 1;
+        }
+        d += STEP;
+    }
+    (gap >= GAP).then_some(())?;
+    // Half a step on: the last lit sample and the first dark one straddle the edge.
+    let end = end? + STEP * 0.5;
+    (end > len * 0.8).then(|| foot(end))
 }
 
 /// Refit a side to where the brightness rises coming in from the bezel, to a fraction of a pixel.
@@ -322,6 +426,36 @@ mod tests {
             if r[0] < 140.0 && r[1] > 20.0 && r[1] < 460.0 { 220.0 } else { 17.0 }
         });
         assert!(worst(&acquire(&luma, W, H, &p).expect("the frame")) < 0.8);
+    }
+
+    #[test]
+    fn a_side_too_faint_to_see_is_placed_by_its_neighbours() {
+        let p = AcquireParams { threshold: 48, ..Default::default() };
+        // Left, right and top in turn, as the camera saw a dim laptop screen from an angle.
+        for (hidden, sides) in [(0, 0b0111), (1, 0b1101), (2, 0b1110)] {
+            let line = framed(17.0);
+            let luma = shoot(Q, |s| match hidden {
+                0 if s[0] < 1.2 && (1.0..99.0).contains(&s[1]) => 17.0,
+                1 if s[0] > 98.8 && (1.0..99.0).contains(&s[1]) => 17.0,
+                2 if s[1] < 2.0 && (0.6..99.4).contains(&s[0]) => 17.0,
+                _ => line(s),
+            }, |_| 17.0);
+            let q = acquire(&luma, W, H, &p).unwrap_or_else(|| panic!("lost without side {hidden}"));
+            assert_eq!(q.sides, sides);
+            assert!(worst(&q) < 2.0, "side {hidden}: {:?}", q.corners);
+        }
+    }
+
+    #[test]
+    fn half_a_side_does_not_make_a_smaller_screen() {
+        // The bottom is hidden and the left stops half way down.
+        let line = framed(17.0);
+        let luma = shoot(Q, |s| {
+            if s[1] > 98.0 || (s[0] < 2.0 && s[1] > 50.0) { 17.0 } else { line(s) }
+        }, |_| 17.0);
+        if let Some(q) = acquire(&luma, W, H, &AcquireParams { threshold: 48, ..Default::default() }) {
+            assert!(worst(&q) < 2.0, "{:?}", q.corners);
+        }
     }
 
     #[test]
