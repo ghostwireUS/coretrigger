@@ -276,6 +276,8 @@ pub struct Status {
     pub proc_mean: Duration,
     pub age_mean: Duration,
     pub events: u64,
+    /// When each of the gun's buttons was last seen held, by its bit in the button reports.
+    pub pressed: [Option<Instant>; 16],
     pub error: Option<String>,
     /// The camera pixel treated as the bore axis, after any flip.
     pub aim_pixel: [f64; 2],
@@ -374,6 +376,7 @@ pub fn run_tracker_with(
 
     let start = Instant::now();
     let mut recorded = 0u32;
+    let mut buttons_held = 0u16;
     let mut n = 0u32;
     let mut found = 0u64;
     let mut proc_sum = Duration::ZERO;
@@ -594,12 +597,20 @@ pub fn run_tracker_with(
             age_n += 1;
         }
         let mut frame_events = Vec::new();
+        // Held now, or pressed and let go within this frame.
+        let mut buttons_seen = buttons_held;
         if let Some((g, _)) = gun.as_mut() {
             frame_events = g.poll_events()?;
             events += frame_events.len() as u64;
+            for ev in &frame_events {
+                if let crate::protocol::event::Event::Buttons { state1, state2, .. } = ev {
+                    buttons_held = u16::from_le_bytes([*state1, *state2]);
+                    buttons_seen |= buttons_held;
+                }
+            }
             // With a synthesised cursor the gun's default mouse buttons become synthesised
             // clicks (its masked HID buttons would land wherever its stale pointer sits). The
-            // trigger is a left click, front-left a right click and front-right a middle click;
+            // trigger is a left click, pump and front-left a right click and front-right a middle click;
             // keys and the d-pad keep coming through the gun's own HID, which macOS honours.
             #[cfg(target_os = "macos")]
             if let Some(c) = cursor.as_mut() {
@@ -608,7 +619,7 @@ pub fn run_tracker_with(
                     if let Some(held) = ev.trigger_held() {
                         c.set_button(SynthButton::Left, held)?;
                     }
-                    if let Some(held) = ev.front_left_held() {
+                    if let Some(held) = ev.right_click_held() {
                         c.set_button(SynthButton::Right, held)?;
                     }
                     if let Some(held) = ev.front_right_held() {
@@ -728,6 +739,11 @@ pub fn run_tracker_with(
                 Duration::ZERO
             };
             s.events = events;
+            for (i, t) in s.pressed.iter_mut().enumerate() {
+                if buttons_seen & (1 << i) != 0 {
+                    *t = Some(Instant::now());
+                }
+            }
             s.held = held;
             s.corrupt = corrupt;
         }

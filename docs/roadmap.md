@@ -15,17 +15,21 @@ else that aims with the mouse. Installed from a DMG. No Terminal, no text files.
 - [ ] Follow a display being unplugged or rearranged while running
 
 ## 2. The settings app
-A normal Mac window as well as the menu bar item.
-- Home: gun connected, tracking quality, Start/Stop
-- Display: pick a screen from a picture of the arrangement
-- Aim: live camera view, distance check, step-by-step calibration with a before/after score
-- Buttons: press a button on the gun, choose what it does
-- Recoil: on/off, strength, test shot
-- Profiles: one per game or emulator
-- First run: walks through the camera permission, display choice and calibration
+A normal Mac window as well as the menu bar item (menu bar > Settings…, or open the app again).
+- [x] Home: gun connected, tracking quality, Start/Stop
+- [x] Display: pick a screen from a picture of the arrangement; border style and thickness
+- [x] Aim: live camera view, distance check, calibration with a before/after score
+- [x] Buttons: press a button on the gun, choose what it does
+- [x] Recoil: on/off, strength (pulling the trigger is the test shot)
+- [x] Confirm on the real gun that each button lights its own row
+- [x] Recoil page only for guns that have it (Home > My gun has recoil)
+- [ ] Confirm that recoil kicks: needs a gun with a recoil unit
+- [ ] Profiles: one per game or emulator
+- [ ] First run: walks through the camera permission, display choice and calibration
 
-Proposed build: a SwiftUI window on top of the existing Rust engine, which keeps doing the
-camera, tracking and gun work. The config file stays underneath as the single source of truth.
+Built as a SwiftUI app (`tools/macos/settings`) inside `Sindenrs.app`, on top of the Rust
+engine, which keeps doing the camera, tracking and gun work. They talk over a private socket
+(`src/ui.rs`). The config file stays underneath as the single source of truth.
 
 ## 3. Games and emulators
 - Flycast first (upstream has it working), then PS1 with GunCon support, then PS2

@@ -83,6 +83,8 @@ hardware findings and the roadmap.
   frames over a channel. Camera access needs its own app bundle: `tools/macos/run-bundled.sh`
 - **src/camera/source.rs** — the tracker's camera: per-platform open + settings + luma frames
   (V4L2 MJPEG decode with truncation check on Linux, AVFoundation + UVC controls on macOS)
+- **src/ui.rs** — macOS: the Unix socket the settings window (`tools/macos/settings`, SwiftUI,
+  built by `bundle.sh`) uses to read state and save settings; the driver alone writes the config.
 - **src/menubar.rs** — macOS menu bar item and the Carbon ⌃⌥B / ⌃⌥C / ⌃⌥P / ⌃⌥⌘Q hot keys for
   `run` (no Accessibility permission; Option-only hot keys never fire on macOS 15+); `run`
   keeps AppKit on the main thread even without the overlay

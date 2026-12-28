@@ -27,12 +27,23 @@ cp "$here/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 rm -f "$app/Contents/MacOS/sindenrs"
 cp "$bin" "$app/Contents/MacOS/sindenrs"
 
+# The settings window: an app of its own, which the driver opens (src/ui.rs).
+settings="$app/Contents/Helpers/Sindenrs Settings.app"
+mkdir -p "$settings/Contents/MacOS" "$settings/Contents/Resources"
+sed "s/@VERSION@/$version/g" "$here/settings/Info.plist" > "$settings/Contents/Info.plist"
+cp "$here/AppIcon.icns" "$settings/Contents/Resources/AppIcon.icns"
+rm -f "$settings/Contents/MacOS/settings"
+xcrun swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos13.0" \
+    -o "$settings/Contents/MacOS/settings" "$here"/settings/*.swift
+
 # Self-signed certificates are not "valid" (untrusted) but sign fine, so look them up in the
 # full list rather than with -v.
 if security find-identity -p codesigning | grep -q "\"$identity\""; then
+    codesign --force --sign "$identity" "$settings" 2>/dev/null
     codesign --force --sign "$identity" "$app" 2>/dev/null
 else
     echo "warning: no code-signing identity \"$identity\"; signing ad hoc (the camera grant may not survive rebuilds)" >&2
+    codesign --force --sign - "$settings" 2>/dev/null
     codesign --force --sign - "$app" 2>/dev/null
 fi
 echo "$app"

@@ -6,6 +6,9 @@
 //! goes back into `run`.
 
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crate::runtime::Status;
 
 /// What should happen once `run` has wound down.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,6 +43,36 @@ impl Control {
             _ => Request::None,
         }
     }
+}
+
+/// One attached gun.
+#[derive(Clone)]
+pub struct GunEntry {
+    pub id: Option<String>,
+    pub status: Arc<Mutex<Status>>,
+}
+
+/// What the gun supervisor tells the settings window.
+#[derive(Clone, Default)]
+pub struct GunList {
+    pub guns: Vec<GunEntry>,
+    /// Why an attached gun is not running, if one is not.
+    pub problem: Option<String>,
+}
+
+/// How a calibration went.
+#[derive(Clone, Debug, Default)]
+pub struct CalSummary {
+    pub shots: usize,
+    /// Targets shot, out of `targets`.
+    pub reached: usize,
+    pub targets: usize,
+    /// Average miss with the calibration in use at the time, in percent of the screen.
+    pub mean: f64,
+    /// What it comes to with the part common to every shot taken out: what the new calibration
+    /// should give.
+    pub expected: f64,
+    pub saved: bool,
 }
 
 #[cfg(test)]

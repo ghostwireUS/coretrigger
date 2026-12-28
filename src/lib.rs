@@ -34,5 +34,7 @@ pub mod runtime;
 pub mod screens;
 #[cfg(any(target_os = "macos", test))]
 pub mod sound;
+#[cfg(target_os = "macos")]
+pub mod ui;
 pub mod usb;
 pub mod vision;

@@ -12,6 +12,7 @@ use std::path::Path;
 use tracing::{debug, info, warn};
 
 use sindenrs::camera::{cid, PixelFormat};
+use sindenrs::control::{CalSummary, GunEntry, GunList};
 use sindenrs::discovery;
 use sindenrs::gun::Gun;
 use sindenrs::protocol::{cmd, percent_to_axis};
@@ -364,6 +365,9 @@ struct CalibrateArgs {
     /// Save the result to the gun without asking.
     #[arg(long, overrides_with = "no_save")]
     save: bool,
+    /// Save to the configuration file instead of the gun.
+    #[arg(long)]
+    save_to_config: bool,
     /// Only measure and report; never save.
     #[arg(long)]
     no_save: bool,
@@ -708,6 +712,12 @@ fn main() -> Result<()> {
             use sindenrs::control::{Control, Request};
             let control = std::sync::Arc::new(Control::new());
             let mut ctx = ctx;
+            #[cfg(target_os = "macos")]
+            let hub = sindenrs::ui::Hub::new(ctx.path.clone(), control.clone());
+            #[cfg(target_os = "macos")]
+            if as_app {
+                sindenrs::ui::open_window();
+            }
             loop {
                 if let Some(c) = cursor {
                     ctx.cfg.global.cursor = c.into();
@@ -721,30 +731,43 @@ fn main() -> Result<()> {
                 };
                 #[cfg(target_os = "macos")]
                 sindenrs::screens::prefer(ctx.cfg.global.screen.as_deref());
-                run_all(&ctx, overlay_on, &control)?;
+                run_all(
+                    &ctx,
+                    overlay_on,
+                    &control,
+                    #[cfg(target_os = "macos")]
+                    &hub,
+                )?;
                 match control.take() {
                     Request::None => break Ok(()),
                     Request::Calibrate => {
-                        // The guns and camera are free now. Capture on trigger or a steady
-                        // hold, save without asking (there is no terminal to ask on), then
-                        // fall through to the reload and go back to running.
+                        // The guns and camera are free now. Save without asking (there is no
+                        // terminal to ask on), then fall through to the reload and go back to
+                        // running. Into the configuration, not the gun: a calibration there
+                        // already would hide the gun's own.
                         let args = CalibrateArgs {
                             grid: 3,
-                            capture: CaptureMode::Either,
+                            capture: CaptureMode::Trigger,
                             save: true,
+                            save_to_config: true,
                             no_save: false,
                             out: None,
                             record: None,
                             debug_dir: None,
-                            shots: 1,
+                            shots: 3,
                             samples: 24,
                             dwell_radius: 1.2,
                             rearm_distance: 4.0,
                             steady_tolerance: 4.0,
                         };
-                        if let Err(e) = calibrate(&ctx, args) {
-                            warn!("calibration: {e:#}");
+                        #[cfg(target_os = "macos")]
+                        hub.calibrating();
+                        let result = calibrate(&ctx, args).map_err(|e| format!("{e:#}"));
+                        if let Err(e) = &result {
+                            warn!("calibration: {e}");
                         }
+                        #[cfg(target_os = "macos")]
+                        hub.calibrated(result);
                     }
                     Request::Reload => {}
                 }
@@ -788,7 +811,7 @@ fn main() -> Result<()> {
             on_ctrl_c(&stop)?;
             sindenrs::overlay::run(scene, stop, ctx.display.overlay_aspect())
         }
-        Cmd::Calibrate(a) => calibrate(&ctx, *a),
+        Cmd::Calibrate(a) => calibrate(&ctx, *a).map(|_| ()),
         Cmd::Gun { cmd } => gun(&ctx, AnyGunCmd::User(cmd)),
         Cmd::Debug { cmd } => match cmd {
             DebugCmd::Track(args) => track(&ctx, *args),
@@ -2283,6 +2306,7 @@ fn run_all(
     ctx: &Ctx,
     overlay: bool,
     control: &std::sync::Arc<sindenrs::control::Control>,
+    #[cfg(target_os = "macos")] hub: &std::sync::Arc<sindenrs::ui::Hub>,
 ) -> Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -2386,8 +2410,18 @@ fn run_all(
         } else {
             sindenrs::runtime::AimMap::default()
         };
-        return std::thread::scope(|sc| {
-            let guns = sc.spawn(|| supervise_guns(ctx, &stop, Some(&status), Some(&live), aim_map));
+        let entries = Arc::new(Mutex::new(GunList::default()));
+        hub.begin(sindenrs::ui::Session {
+            stop: stop.clone(),
+            scene: scene.clone(),
+            live: live.clone(),
+            guns: entries.clone(),
+            lens_k1: ctx.cfg.global.lens_k1,
+        });
+        let ended = std::thread::scope(|sc| {
+            let guns = sc.spawn(|| {
+                supervise_guns(ctx, &stop, Some(&status), Some(&live), Some(&entries), aim_map)
+            });
             let menu = sindenrs::menubar::MenuBar::install(
                 stop.clone(),
                 scene.clone(),
@@ -2425,6 +2459,8 @@ fn run_all(
             guns.join()
                 .map_err(|_| anyhow!("the gun supervisor panicked"))?
         });
+        hub.end();
+        return ended;
     }
 
     // Elsewhere the overlay has a thread of its own and the guns are supervised here.
@@ -2443,7 +2479,7 @@ fn run_all(
                 })
         });
 
-        let r = supervise_guns(ctx, &stop, None, None, sindenrs::runtime::AimMap::default());
+        let r = supervise_guns(ctx, &stop, None, None, None, sindenrs::runtime::AimMap::default());
         if let Some(Ok(t)) = overlay_thread {
             let _ = t.join();
         }
@@ -2461,6 +2497,7 @@ fn supervise_guns(
     stop: &std::sync::Arc<std::sync::atomic::AtomicBool>,
     status_out: Option<&std::sync::Mutex<Vec<String>>>,
     live: Option<&std::sync::Arc<std::sync::Mutex<sindenrs::preview::Live>>>,
+    entries: Option<&std::sync::Mutex<GunList>>,
     aim_map: sindenrs::runtime::AimMap,
 ) -> Result<()> {
     use sindenrs::preview::Live;
@@ -2478,12 +2515,14 @@ fn supervise_guns(
     struct Running {
         handle: std::thread::JoinHandle<Result<()>>,
         status: Arc<Mutex<Status>>,
+        id: Option<String>,
     }
     let mut running: HashMap<String, Running> = HashMap::new();
     let mut retry_after: HashMap<String, Instant> = HashMap::new();
     let retry = Duration::from_secs(3);
     let started = Instant::now();
     let mut announced_empty = false;
+    let mut problem: Option<String> = None;
 
     while !stop.load(Ordering::Relaxed) {
         // Reap trackers that ended: a gun unplugged, its camera gone, or a real fault.
@@ -2497,7 +2536,10 @@ fn supervise_guns(
                 let name = r.status.lock().map(|s| s.name.clone()).unwrap_or_default();
                 match r.handle.join() {
                     Ok(Ok(())) => info!("[{name}] stopped"),
-                    Ok(Err(e)) => warn!("[{name}] {e:#}; will retry if the gun is still there"),
+                    Ok(Err(e)) => {
+                        warn!("[{name}] {e:#}; will retry if the gun is still there");
+                        problem = Some(format!("{e:#}"));
+                    }
                     Err(_) => warn!("[{name}] tracker panicked"),
                 }
                 retry_after.insert(key, Instant::now() + retry);
@@ -2519,6 +2561,7 @@ fn supervise_guns(
                 if !retry_after.contains_key(&key) {
                     warn!("{port}: no camera paired on the same hub; waiting for one");
                 }
+                problem = Some("the gun's camera is not showing up".to_owned());
                 retry_after.insert(key, Instant::now() + retry);
                 continue;
             };
@@ -2526,6 +2569,7 @@ fn supervise_guns(
                 Ok(g) => g,
                 Err(e) => {
                     warn!("{port}: {e:#}; retrying in {}s", retry.as_secs());
+                    problem = Some(format!("{e:#}"));
                     retry_after.insert(key, Instant::now() + retry);
                     continue;
                 }
@@ -2542,6 +2586,7 @@ fn supervise_guns(
                 Ok(c) => c,
                 Err(e) => {
                     warn!("{port}: {e:#}; retrying in {}s", retry.as_secs());
+                    problem = Some(format!("{e:#}"));
                     retry_after.insert(key, Instant::now() + retry);
                     continue;
                 }
@@ -2608,7 +2653,21 @@ fn supervise_guns(
                     r
                 })?;
             retry_after.remove(&key);
-            running.insert(key, Running { handle, status });
+            running.insert(key, Running { handle, status, id });
+        }
+        if let Some(mut e) = entries.and_then(|e| e.lock().ok()) {
+            let seeing = |r: &Running| r.status.lock().is_ok_and(|s| s.frames > 0);
+            if guns.is_empty() || running.values().any(seeing) {
+                problem = None;
+            }
+            e.problem.clone_from(&problem);
+            e.guns = running
+                .values()
+                .map(|r| GunEntry {
+                    id: r.id.clone(),
+                    status: r.status.clone(),
+                })
+                .collect();
         }
 
         if running.is_empty() {
@@ -3289,7 +3348,7 @@ struct AimResult {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(clippy::too_many_lines)]
-fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
+fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
     let _activity = sindenrs::activity::begin("calibrating the Sinden Lightgun");
     use sindenrs::overlay::{Quality, Scene};
     use sindenrs::protocol::event::Event;
@@ -3691,7 +3750,10 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         .count();
     if done.is_empty() {
         println!("no targets measured");
-        return Ok(());
+        return Ok(CalSummary {
+            targets: targets.len(),
+            ..Default::default()
+        });
     }
     let errs: Vec<f64> = done
         .iter()
@@ -3729,6 +3791,19 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         "after removing that bias: dx spread {:.2}%, dy spread {:.2}%  (what a correction field would have to fix)",
         spread[0], spread[1]
     );
+    let mut summary = CalSummary {
+        shots: done.len(),
+        reached,
+        targets: targets.len(),
+        mean,
+        expected: dx
+            .iter()
+            .zip(&dy)
+            .map(|(x, y)| (x - bias[0]).hypot(y - bias[1]))
+            .sum::<f64>()
+            / dx.len() as f64,
+        saved: false,
+    };
     // Turn the constant part of the error into a bore offset. It has to be expressed in the
     // camera's frame rather than as a screen-percent trim: the bore is an angular property of
     // the gun, so a frame-relative offset stays correct when you move closer or further away,
@@ -3789,7 +3864,9 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                 aim_px[0], aim_px[1]
             );
             let cal = [round2(cal[0]), round2(cal[1])];
-            let save = if a.no_save {
+            // From the app, leaving early means leaving things as they were.
+            let left_early = a.save_to_config && reached < targets.len();
+            let save = if a.no_save || left_early {
                 false
             } else if a.save {
                 true
@@ -3799,7 +3876,21 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                     cal[0], cal[1]
                 ))
             };
-            if save {
+            let to_config = a.save_to_config.then_some(out.gun_id.as_deref()).flatten();
+            if let Some(id) = to_config.filter(|_| save) {
+                let value = toml::Value::Array(cal.iter().map(|&v| v.into()).collect());
+                let change =
+                    sindenrs::config::Change::new(&["guns", id, "calibration"], value);
+                sindenrs::config::save_values(&ctx.path, &[change])?;
+                summary.saved = true;
+                info!(
+                    "bore calibration x {:+.2}%, y {:+.2}% of frame saved in {}",
+                    cal[0],
+                    cal[1],
+                    ctx.path.display()
+                );
+            } else if save {
+                summary.saved = true;
                 let mut gun = connect(&port, ctx.cfg.global.auto_recover)?;
                 gun.write_calibration(cal[0], cal[1])?;
                 println!("saved to the gun's EEPROM; run `calibrate` again to check the error drops to the spread above");
@@ -3845,11 +3936,11 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         }
         println!("wrote {}", out_path.display());
     }
-    Ok(())
+    Ok(summary)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn calibrate(_ctx: &Ctx, _a: CalibrateArgs) -> Result<()> {
+fn calibrate(_ctx: &Ctx, _a: CalibrateArgs) -> Result<CalSummary> {
     bail!("calibrate needs the camera backend, which is not implemented on this platform yet")
 }
 

@@ -358,6 +358,9 @@ pub struct GunConfig {
     pub calibration_mode: bool,
     /// Whether D-pad up toggles recoil on the gun.
     pub recoil_toggle: bool,
+    /// The gun has a recoil unit. Only decides whether the settings window offers the recoil
+    /// settings; `recoil.enabled` is what turns it on.
+    pub has_recoil: bool,
     pub buttons: Buttons,
     pub recoil: Recoil,
 }
@@ -371,6 +374,7 @@ impl Default for GunConfig {
             offscreen_reload: false,
             calibration_mode: false,
             recoil_toggle: true,
+            has_recoil: false,
             buttons: Buttons::default(),
             recoil: Recoil::default(),
         }
@@ -578,12 +582,17 @@ impl Buttons {
     /// position (the driver stops streaming it one), so on macOS every HID mouse press snaps
     /// the cursor to a corner; the physical button still arrives over the serial event stream,
     /// which is what the driver synthesises from. This covers the default mouse buttons —
-    /// trigger (left), front-left (right) and front-right (middle); keys and the d-pad still go
-    /// through the gun's HID, which macOS honours. A gun that remaps one of these three to a key
+    /// trigger (left), pump and front-left (right) and front-right (middle); keys and the d-pad still go
+    /// through the gun's HID, which macOS honours. A gun that remaps one of these four to a key
     /// would want this to follow the config rather than the default map, which it does not yet.
     #[cfg(target_os = "macos")]
     pub fn mask_synthesised(&mut self) {
-        for slot in [&mut self.trigger, &mut self.front_left, &mut self.front_right] {
+        for slot in [
+            &mut self.trigger,
+            &mut self.pump,
+            &mut self.front_left,
+            &mut self.front_right,
+        ] {
             slot.onscreen = Action::new("none");
             slot.offscreen = Action::new("none");
         }
@@ -799,27 +808,73 @@ fn merge_tables(base: &mut toml::Table, over: &toml::Table) {
     }
 }
 
-/// `text` with `global.screen` set, everything else (comments included) left as it was.
-fn with_screen(text: &str, screen: &str) -> anyhow::Result<String> {
-    let mut doc: toml_edit::DocumentMut = text.parse()?;
-    if !doc.contains_key("global") {
-        doc["global"] = toml_edit::table();
+/// One setting to save: where it is in the file, and its new value.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Change {
+    pub path: Vec<String>,
+    pub value: toml::Value,
+}
+
+impl Change {
+    pub fn new(path: &[&str], value: impl Into<toml::Value>) -> Self {
+        Self {
+            path: path.iter().map(|&s| s.to_owned()).collect(),
+            value: value.into(),
+        }
     }
-    doc["global"]["screen"] = toml_edit::value(screen);
+}
+
+/// `text` with `changes` made, everything else (comments included) left as it was.
+fn with_values(text: &str, changes: &[Change]) -> anyhow::Result<String> {
+    use anyhow::Context as _;
+    let mut doc: toml_edit::DocumentMut = text.parse()?;
+    for change in changes {
+        let (key, parents) = change.path.split_last().context("a setting needs a name")?;
+        let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+        for name in parents {
+            table = table
+                .entry(name)
+                .or_insert_with(|| {
+                    let mut t = toml_edit::Table::new();
+                    // No header of its own unless something is set directly in it.
+                    t.set_implicit(true);
+                    toml_edit::Item::Table(t)
+                })
+                .as_table_like_mut()
+                .with_context(|| format!("{name} is not a section"))?;
+        }
+        let mut value: toml_edit::Value = change.value.to_string().parse()?;
+        // A note beside a setting is about the setting; beside a measurement, the old number.
+        if let Some(old) = table.get(key).and_then(toml_edit::Item::as_value) {
+            if key != "calibration" {
+                *value.decor_mut() = old.decor().clone();
+            }
+        }
+        table.insert(key, toml_edit::Item::Value(value));
+    }
     let out = doc.to_string();
     // Never write a file the next start could not read.
-    let _: Config = toml::from_str(&out)?;
+    let cfg: Config = toml::from_str(&out)?;
+    for id in cfg.guns.keys() {
+        cfg.gun_for(Some(id))?;
+    }
     Ok(out)
 }
 
 /// Save the display to play on into the configuration file, creating it if need be.
 pub fn save_screen(path: &std::path::Path, screen: &str) -> anyhow::Result<()> {
+    save_values(path, &[Change::new(&["global", "screen"], screen)])
+}
+
+/// Make `changes` in the configuration file, creating it if need be.
+pub fn save_values(path: &std::path::Path, changes: &[Change]) -> anyhow::Result<()> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.into()),
     };
-    let out = with_screen(&text, screen)?;
+    let out = with_values(&text, changes)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -864,7 +919,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_calibration_drops_the_note_about_the_old_one() {
+        let before = "[guns.\"1\"]\nname = \"p\"  # me\ncalibration = [1.0, 2.0] # 27 shots\n";
+        let cal = toml::Value::Array(vec![1.5.into(), (-0.5).into()]);
+        let changes = [
+            Change::new(&["guns", "1", "calibration"], cal),
+            Change::new(&["guns", "1", "buttons", "up", "onscreen"], "key:w"),
+            Change::new(&["guns", "2", "name"], "q"),
+        ];
+        let after = with_values(before, &changes).expect("edit");
+        assert!(after.contains("# me") && !after.contains("27 shots"), "{after}");
+        let c: Config = toml::from_str(&after).expect("parse");
+        let g = c.gun_for(Some("1")).expect("gun");
+        assert_eq!(g.calibration, Some([1.5, -0.5]));
+        assert_eq!(g.buttons.up.onscreen, Action::new("key:w"));
+        assert_eq!(g.buttons.up.offscreen, Action::new("key:up"), "the rest keeps its default");
+        assert_eq!(c.gun_for(Some("2")).expect("gun").name, "q");
+    }
+
+    #[test]
     fn saving_the_screen_keeps_the_rest_of_the_file() {
+        let with_screen =
+            |text: &str, s: &str| with_values(text, &[Change::new(&["global", "screen"], s)]);
         let before = "# mine\n[global]\ncursor = \"gun\" # why\n\n[display]\nflip = \"none\"\n";
         let after = with_screen(before, "LG \"27\"").expect("edit");
         assert!(after.contains("# mine") && after.contains("# why"), "{after}");
