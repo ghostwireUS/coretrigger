@@ -86,31 +86,29 @@ everything over a private socket; only the driver writes the settings file.
 3. First-time setup guide: camera permission, display, calibration
 4. Signed app and DMG
 
-## Next session: tracking delay and performance
+## Tracking rework, 2026-12-28
 
-Asked for on 2026-12-28; measured, nothing changed yet.
+A calibration on the MacBook stopped at 6 of 9 targets. From where the owner sits the screen fills a
+third of the camera's view, so the 1% border is about 1.5 pixels wide; its left side came out as pure
+black and the tracker needed all four.
 
-Measured on a 30-second recording from the owner's gun (1,800 pictures):
+| Change | Result |
+|--------|--------|
+| A plain border is found from three sides and where they stop | Lost in 4 of the 127 pictures from the two failed runs, was 49. Hiding a visible side moves the aim about 0.1%, 2.3% at worst |
+| Border 2.5% thick while calibrating; games keep their own | Two runs since: 9 of 9 targets both times, border found in 93% and 89% of pictures (was 34%) |
+| `display.aim_lead`: aim sent one picture ahead while moving; "Predict fast moves" on the Aim page | Unit tested; **not yet** judged in a game |
+| Settings window asks less often, and once a second in the background | 21% of a core, now 1-6% |
+| Hand gesture effects turned off in the app's Info.plist | macOS reports gestures off, but its detection code still runs and the delay did not change |
 
-- A picture is 28 ms old when the driver gets it (95th percentile 36 ms); none were skipped.
-- Processing is 3.5 ms live, but finding the border alone takes 0.74 ms. The rest is not explained
-  yet; sending the position to the gun is one suspect.
-- While playing, the driver used about 42% of one core and the settings window 21%. The window
-  asks for the driver's state 10 times a second on every page.
-- Not measured: the gun, the emulator and the TV.
+What is left:
 
-Ideas, best first:
-
-1. Predict the aim one picture ahead, from the speed `HoverSmoother` already keeps. Simulated on
-   the recording against the aim 33 ms later, the error while moving fell from 2.34% to 1.93% of
-   the screen; two pictures ahead gave 1.89%. Jitter when still rose from 0.12% to 0.16% per
-   picture, so hold it back at low speed. Make it a setting that can be turned off to compare.
-2. Make the settings window ask less often when it is hidden or the page does not need it.
-3. Find out what else uses the driver's processor time.
-4. Time the position writes, and shorten the 3.5 ms if they are the cause.
-5. Try DuckStation's frame timing and run-ahead settings, and the TV's Game Mode.
-6. Last, because it is hard and may not work: read the camera without macOS's camera system, which
-   may add 10-15 ms.
-
-1 and 2 can be built without the gun; the rest need it plugged in. Then compare the same
-measurements before and after, and the feel in Time Crisis.
+- Misses are 0.9-1.2% of the screen and do not repeat from run to run, so they are the hand.
+- Picture age is still 28 ms and processing 3-4 ms; `state` now reports both. The camera's
+  timestamp may include exposure and readout, so measure the real delay: flash the border and time
+  how long until the camera sees it.
+- Every 60 fps mode of the camera allows macOS's effects. Reading it through CoreMediaIO instead of
+  AVFoundation may avoid them; that is the next thing to try for both delay and processor use
+  (the driver still takes 35-55% of a core, much of it theirs).
+- Camera contrast is 50 and crushes faint lines to black. Try 20-32 and longer exposures with
+  someone holding the gun at the screen.
+- DuckStation's frame timing and run-ahead settings have not been tried.

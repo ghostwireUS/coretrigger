@@ -268,6 +268,10 @@ fn gun(entry: &GunEntry, config: &Config, live: &Mutex<Live>) -> Value {
     g.insert("frames".into(), count(status.frames));
     g.insert("found".into(), count(status.found));
     g.insert("fps".into(), status.fps.into());
+    // How old a picture is when it gets here, and how long it then takes, on average.
+    let ms = |d: Duration| Value::from((d.as_secs_f64() * 1e5).round() / 100.0);
+    g.insert("age_ms".into(), ms(status.age_mean));
+    g.insert("proc_ms".into(), ms(status.proc_mean));
     let aim = live.lock().ok().and_then(|l| l.guns.get(&status.name).and_then(|g| g.aim));
     if let Some([x, y]) = aim {
         g.insert("aim".into(), Value::Array(vec![x.into(), y.into()]));

@@ -12,4 +12,7 @@
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
 <key>NSCameraUsageDescription</key><string>Sindenrs reads the Sinden Lightgun's camera to see the border around your screen and work out where the gun is aiming.</string>
+<!-- macOS looks for hand gestures and faces in every app's camera pictures unless told not to. -->
+<key>NSCameraReactionEffectsEnabled</key><false/>
+<key>NSCameraReactionEffectGesturesEnabledDefault</key><false/>
 </dict></plist>

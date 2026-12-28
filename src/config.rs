@@ -253,6 +253,10 @@ pub struct Display {
     /// edges use less), which averages down solve noise and hand tremor without lagging
     /// steady motion; 1 turns it off.
     pub hover_smoothing: f64,
+    /// Send where the aim will be this many camera frames from now, going by its speed, to make up
+    /// for the time a picture takes to arrive. 0 turns it off; past 1 it overshoots more than it
+    /// gains.
+    pub aim_lead: f64,
     /// Screen width over height, and the tracked border's thickness as a percentage of the
     /// shorter screen dimension (what the overlay draws): where the border's inner edge and
     /// tab tips lie on screen, which lets a single visible side solve near that side.
@@ -285,6 +289,7 @@ impl Default for Display {
             fps: None,
             jump_limit: 5.0,
             hover_smoothing: 0.5,
+            aim_lead: 1.0,
             aspect: 16.0 / 9.0,
             border_thickness: 3.0,
             border_style: BorderStyle::Coded,
@@ -315,6 +320,7 @@ pub struct DisplayOverrides {
     pub fps: Option<u32>,
     pub jump_limit: Option<f64>,
     pub hover_smoothing: Option<f64>,
+    pub aim_lead: Option<f64>,
     pub aspect: Option<f64>,
     pub border_thickness: Option<f64>,
     pub border_style: Option<BorderStyle>,
@@ -355,6 +361,7 @@ impl Display {
             fps: o.fps.or(self.fps),
             jump_limit: o.jump_limit.unwrap_or(self.jump_limit),
             hover_smoothing: o.hover_smoothing.unwrap_or(self.hover_smoothing),
+            aim_lead: o.aim_lead.unwrap_or(self.aim_lead),
             aspect: o.aspect.unwrap_or(self.aspect),
             border_thickness: o.border_thickness.unwrap_or(self.border_thickness),
             border_style: o.border_style.unwrap_or(self.border_style),

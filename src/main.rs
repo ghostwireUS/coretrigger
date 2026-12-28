@@ -2144,6 +2144,7 @@ fn track(ctx: &Ctx, a: TrackArgs) -> Result<()> {
         lens_k1: a.lens_k1.unwrap_or(ctx.cfg.global.lens_k1),
         jump_limit: ctx.display.jump_limit,
         hover_smoothing: ctx.display.hover_smoothing,
+        aim_lead: ctx.display.aim_lead,
         buffers: a.settings.buffers,
         frames: a.frames,
         record: a.record.clone(),
@@ -2608,6 +2609,7 @@ fn supervise_guns(
                 lens_k1: ctx.cfg.global.lens_k1,
                 jump_limit: ctx.display.jump_limit,
                 hover_smoothing: ctx.display.hover_smoothing,
+                aim_lead: ctx.display.aim_lead,
                 buffers: 4,
                 frames: 0,
                 // Diagnostics: what the camera saw in the first 30 seconds of play.
@@ -3346,6 +3348,10 @@ struct AimResult {
     events: std::collections::BTreeMap<String, u32>,
 }
 
+/// The plain border's thickness while calibrating, as a share of the screen's height.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const PLAIN_CALIBRATION_BORDER: f64 = 0.025;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(clippy::too_many_lines)]
 fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
@@ -3384,6 +3390,8 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
         lens_k1: ctx.cfg.global.lens_k1,
         jump_limit: ctx.display.jump_limit,
         hover_smoothing: ctx.display.hover_smoothing,
+        // Shots are measured where the gun points, not where it is going.
+        aim_lead: 0.0,
         buffers: 4,
         frames: 0,
         record: a.record.clone(),
@@ -3397,7 +3405,13 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
     };
 
     let scene = Arc::new(Mutex::new(Scene {
-        border_frac: ctx.display.border_thickness / 100.0,
+        // Nothing here to keep clear of, and the easier the border is to see the better the shots
+        // are measured. Its outer edge, which is what is tracked, stays where it is.
+        border_frac: if ctx.display.plain_border() {
+            (ctx.display.border_thickness / 100.0).max(PLAIN_CALIBRATION_BORDER)
+        } else {
+            ctx.display.border_thickness / 100.0
+        },
         plain: ctx.display.plain_border(),
         targets: targets.clone(),
         current: Some(0),

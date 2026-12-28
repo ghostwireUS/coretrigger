@@ -219,6 +219,33 @@ pub fn ensure_access() -> io::Result<()> {
     }
 }
 
+/// Say which of macOS's video call effects run on this camera. They look at every picture on its way
+/// here, for faces and hand gestures, which costs processor time and may hold it up; and some change
+/// it. The bundle's Info.plist turns off those an app can.
+fn log_effects(device: &AVCaptureDevice, format: &AVCaptureDeviceFormat) {
+    use objc2::sel;
+    // Newer than the oldest macOS this runs on, so ask before calling.
+    let has = |s| NSObjectProtocol::respondsToSelector(device, s);
+    // SAFETY: plain property reads, each on a system that has it.
+    let (portrait, light, reactions) = unsafe {
+        (
+            has(sel!(isPortraitEffectActive)) && device.isPortraitEffectActive(),
+            has(sel!(isStudioLightActive)) && device.isStudioLightActive(),
+            has(sel!(canPerformReactionEffects)) && device.canPerformReactionEffects(),
+        )
+    };
+    // SAFETY: as above.
+    let gestures = has(sel!(canPerformReactionEffects))
+        && unsafe { AVCaptureDevice::reactionEffectGesturesEnabled() };
+    // SAFETY: as above.
+    let supported = has(sel!(canPerformReactionEffects))
+        && unsafe { format.reactionEffectsSupported() };
+    tracing::info!("macOS camera effects: portrait {portrait}, studio light {light}, reactions {reactions} (supported {supported}), gestures {gestures}");
+    if portrait || light {
+        tracing::warn!("a macOS video effect is changing the gun's picture; turn it off under the green camera icon in the menu bar");
+    }
+}
+
 /// An AVFoundation capture device, before streaming.
 #[derive(Debug)]
 pub struct Device {
@@ -343,6 +370,7 @@ impl Device {
             session.commitConfiguration();
             session.startRunning();
             self.device.unlockForConfiguration();
+            log_effects(&self.device, &format);
             tracing::info!(
                 "capturing {} {width}x{height} 420v at {fps:.1} fps",
                 self.unique_id
