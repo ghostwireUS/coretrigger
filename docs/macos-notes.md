@@ -105,6 +105,8 @@ crosshair at the centre and logs every mouse, key and scroll event it gets plus
 | rear right  | s1.5       | key `5`                   |
 | d-pad up / down / left / right | s2.0 / s2.1 / s2.2 / s2.3 | arrow keys |
 
+Confirmed on a second gun (fw 1.9) on 2026-12-28: all ten the same.
+
 - All ten controls report press and release over serial (`FE s1 s2 96`); a held trigger is one
   down and one up, no repeats. The serial event arrives 10-25 ms *after* the HID event.
 - HID clicks land at the gun's aim, not at the visible cursor. The gun only sends a mouse report

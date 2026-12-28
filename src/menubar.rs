@@ -23,7 +23,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSControlStateValueOff, NSControlStateValueOn,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSControlStateValueOff, NSControlStateValueOn,
     NSEventMask, NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar,
     NSStatusItem, NSVariableStatusItemLength,
 };
@@ -260,6 +260,15 @@ define_class!(
         }
     }
 
+    unsafe impl NSApplicationDelegate for Target {
+        /// Sindenrs.app opened again while it runs: show its window.
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn reopened(&self, _app: &NSApplication, _visible: bool) -> bool {
+            crate::ui::open_window();
+            false
+        }
+    }
+
     impl Target {
         #[unsafe(method(quit:))]
         fn quit(&self, _sender: Option<&AnyObject>) {
@@ -303,6 +312,13 @@ define_class!(
             tracing::info!("menu: settings reload requested");
             self.ivars().control.set(Request::Reload);
             self.ivars().stop.store(true, Ordering::Relaxed);
+        }
+
+        #[unsafe(method(openSettings:))]
+        fn open_settings(&self, _sender: Option<&AnyObject>) {
+            if !crate::ui::open_window() {
+                open_settings_file(&self.ivars().config_path);
+            }
         }
 
         #[unsafe(method(editSettings:))]
@@ -436,7 +452,8 @@ impl Target {
         play_on.setSubmenu(Some(&displays));
         menu.addItem(&play_on);
         menu.addItem(&self.item("Calibrate…", Some(sel!(calibrate:)), ""));
-        menu.addItem(&self.item("Edit Settings…", Some(sel!(editSettings:)), ""));
+        menu.addItem(&self.item("Settings…", Some(sel!(openSettings:)), ","));
+        menu.addItem(&self.item("Edit Settings File…", Some(sel!(editSettings:)), ""));
         menu.addItem(&self.item("Reload Settings", Some(sel!(reloadSettings:)), ""));
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         let quit = self.item("Quit Sindenrs", Some(sel!(quit:)), "q");
@@ -465,7 +482,7 @@ impl MenuBar {
     /// ⌃⌥C (reticle), ⌃⌥P (camera view) and ⌃⌥⌘Q (quit). `status` holds one line per gun,
     /// written by the gun supervisor; `live` is the heads-up display's state; `overlay` says
     /// whether there is a border to show or hide; `control` is where Calibrate… and Reload
-    /// Settings leave their request, and `config_path` what Edit Settings… opens. Must be
+    /// Settings leave their request, and `config_path` what Edit Settings File… opens. Must be
     /// called on the main thread.
     pub fn install(
         stop: Arc<AtomicBool>,
@@ -500,6 +517,7 @@ impl MenuBar {
                 config_path,
             },
         );
+        app.setDelegate(Some(ProtocolObject::from_ref(&*target)));
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
         menu.setDelegate(Some(ProtocolObject::from_ref(&*target)));

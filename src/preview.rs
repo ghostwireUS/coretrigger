@@ -77,6 +77,8 @@ pub struct Live {
     pub reticle: bool,
     /// Show each gun's camera view (the feed and what the detector made of it).
     pub camera: bool,
+    /// The settings window is watching the camera until then.
+    pub watched: Option<std::time::Instant>,
     /// Keyed by gun name, so the order on screen is stable.
     pub guns: BTreeMap<String, LiveGun>,
 }
@@ -88,6 +90,42 @@ pub struct LiveGun {
     pub processed: Image,
     /// Bumped whenever the images change.
     pub serial: u64,
+    /// For the settings window, while it watches.
+    pub view: Option<CameraView>,
+}
+
+/// What the camera sees, undimmed: the settings window is not in its way.
+#[derive(Clone, Debug)]
+pub struct CameraView {
+    /// Half the camera's size.
+    pub w: usize,
+    pub h: usize,
+    pub luma: Vec<u8>,
+    /// The border's corners and the gun's bore, in full-size camera pixels.
+    pub corners: Option<[[f64; 2]; 4]>,
+    pub aim_pixel: [f64; 2],
+}
+
+impl CameraView {
+    fn new(s: &Sample) -> Self {
+        let (w, h) = (s.width / 2, s.height / 2);
+        let mut luma = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                // The brightest of each four, so a thin border keeps its brightness.
+                let i = 2 * y * s.width + 2 * x;
+                let four = [i, i + 1, i + s.width, i + s.width + 1];
+                luma.push(four.iter().map(|&k| s.luma[k]).max().unwrap_or(0));
+            }
+        }
+        Self {
+            w,
+            h,
+            luma,
+            corners: s.quad.filter(|q| q.from_lines).map(|q| q.corners),
+            aim_pixel: s.aim_pixel,
+        }
+    }
 }
 
 /// Frames between preview images: about 15 per second at 60 fps, plenty to watch and cheap.
@@ -97,12 +135,19 @@ impl Live {
     /// A tracker's hook: record gun `name`'s aim, and its images if the camera view is on.
     /// `frame` counts the tracker's frames. Images are made outside the lock.
     pub fn feed(live: &std::sync::Mutex<Self>, name: &str, s: &Sample, frame: u64) {
-        let want_images =
-            frame.is_multiple_of(PREVIEW_EVERY) && live.lock().is_ok_and(|l| l.camera);
+        let due = frame.is_multiple_of(PREVIEW_EVERY);
+        let want_images = due && live.lock().is_ok_and(|l| l.camera);
+        let watched = live
+            .lock()
+            .is_ok_and(|l| l.watched.is_some_and(|t| t > std::time::Instant::now()));
+        let view = (due && watched).then(|| CameraView::new(s));
         let images = want_images.then(|| images_for(s));
         if let Ok(mut l) = live.lock() {
             let g = l.guns.entry(name.to_owned()).or_default();
             g.aim = s.aim;
+            if view.is_some() || !watched {
+                g.view = view;
+            }
             if let Some((camera, processed)) = images {
                 g.camera = camera;
                 g.processed = processed;
