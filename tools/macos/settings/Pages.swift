@@ -34,6 +34,15 @@ struct HomePage: View {
             }
             if model.ready {
                 Section("Now") {
+                    LabeledContent("Setup") {
+                        Button { page = .games } label: {
+                            HStack(spacing: 5) {
+                                Text(model.game?.name ?? "Usual")
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
                     LabeledContent("Playing on", value: Displays.current(model.global["screen"] as? String)?.label ?? "–")
                     LabeledContent("Gun", value: model.gun?.name ?? "Not connected")
                     if let g = model.gun {
@@ -60,6 +69,7 @@ struct HomePage: View {
                     step(.display, "Choose the display you play on")
                     step(.aim, "Calibrate, so shots land where you aim")
                     step(.buttons, "Choose what each button does")
+                    step(.games, "Keep a setup for each game")
                 }
             }
         }
@@ -194,7 +204,7 @@ struct DisplayPage: View {
             let chosen = Displays.current(model.global["screen"] as? String)?.id
             ForEach(screens) { s in
                 let on = s.id == chosen
-                Button { if !on { model.saveGlobal("screen", s.id) } } label: {
+                Button { if !on { model.saveScreen(s.id) } } label: {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(on ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.12))
                         .overlay(RoundedRectangle(cornerRadius: 8)

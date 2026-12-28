@@ -24,11 +24,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
 }
 
 enum Page: String, CaseIterable, Identifiable {
-    case home = "Home", display = "Display", aim = "Aim", buttons = "Buttons", recoil = "Recoil"
+    case home = "Home", games = "Games", display = "Display", aim = "Aim", buttons = "Buttons", recoil = "Recoil"
     var id: Self { self }
     var icon: String {
         switch self {
         case .home: return "house"
+        case .games: return "gamecontroller"
         case .display: return "display"
         case .aim: return "scope"
         case .buttons: return "button.programmable"
@@ -54,6 +55,7 @@ struct Root: View {
         } detail: {
             VStack(spacing: 0) {
                 banners
+                if [.display, .aim, .buttons, .recoil].contains(page), model.ready { WhoseSettings() }
                 content
             }
             .navigationTitle(page.rawValue)
@@ -62,7 +64,7 @@ struct Root: View {
             }
             .toolbar {
                 ToolbarItem(placement: .status) {
-                    if model.saving || model.phase == .restarting {
+                    if (model.saving && model.phase != .stopped) || model.phase == .restarting {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
                             Text("Applying…").foregroundStyle(.secondary)
@@ -92,7 +94,10 @@ struct Root: View {
     @ViewBuilder private var content: some View {
         switch page {
         case .home: HomePage(page: $page)
+        // Play starts the driver itself, but the list of games comes from it.
+        case .games where model.ready || !model.games.isEmpty: GamesPage()
         case _ where !model.ready: NotRunning()
+        case .games: GamesPage()
         case .display: DisplayPage()
         case .aim: AimPage()
         case .buttons: ButtonsPage()

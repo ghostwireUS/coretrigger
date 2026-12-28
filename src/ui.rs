@@ -225,7 +225,11 @@ impl Hub {
             }
         };
         let mut settings = Table::new();
-        if let Ok(g) = Table::try_from(&config.global) {
+        if let Ok(mut g) = Table::try_from(&config.global) {
+            // The one in effect, which may be the game's.
+            if let Some(s) = config.screen() {
+                g.insert("screen".into(), s.into());
+            }
             settings.insert("global".into(), g.into());
         }
         if let Some(d) = config.display_for(None).ok().and_then(|d| Table::try_from(d).ok()) {
@@ -235,6 +239,9 @@ impl Hub {
             settings.insert("gun".into(), g.into());
         }
         t.insert("settings".into(), settings.into());
+        if let Ok(g) = Table::try_from(&config.games) {
+            t.insert("games".into(), g.into());
+        }
         let mut guns = Vec::new();
         if let Some(s) = &session {
             let hidden = s.scene.lock().is_ok_and(|s| s.hidden);
@@ -432,6 +439,33 @@ mod tests {
         assert!(state.contains(r#""phase":"running""#), "{state}");
         let text = std::fs::read_to_string(&hub.config).expect("read");
         assert!(text.contains("# mine") && text.contains("# me"), "{text}");
+        std::fs::remove_dir_all(dir).expect("tidy");
+    }
+
+    #[test]
+    fn a_game_made_in_the_window_takes_effect_and_goes_away() {
+        let (hub, session, dir) = hub("game");
+        hub.with(|i| i.session = Some(session));
+        let set = |body: &str| {
+            let (r, _) = hub.answer("set", body);
+            assert_eq!(r.get("ok"), Some(&Value::from(true)), "{r:?}");
+            json(&hub.state().into())
+        };
+        let change = |path: &str, value: &str| format!("[[change]]\npath = {path}\n{value}\n");
+        let state = set(&[
+            change(r#"["games", "area-51", "name"]"#, r#"value = "Area 51""#),
+            change(r#"["games", "area-51", "app"]"#, r#"value = "x""#),
+            change(r#"["games", "area-51", "screen"]"#, r#"value = "LG""#),
+            change(r#"["games", "area-51", "gun", "buttons", "pump", "onscreen"]"#, r#"value = "key:r""#),
+            change(r#"["global", "game"]"#, r#"value = "area-51""#),
+        ].concat());
+        assert!(state.contains(r#""screen":"LG""#), "{state}");
+        assert_eq!(state.matches(r#""onscreen":"key:r""#).count(), 3, "game, [gun], gun: {state}");
+        let state = set(&[
+            change(r#"["global", "game"]"#, ""),
+            change(r#"["games", "area-51"]"#, ""),
+        ].concat());
+        assert!(!state.contains("LG") && !state.contains(r#""key:r""#), "{state}");
         std::fs::remove_dir_all(dir).expect("tidy");
     }
 
