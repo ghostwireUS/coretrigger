@@ -37,6 +37,8 @@ pub struct AcquireParams {
     /// which lets a single visible side solve near that side.
     pub screen_aspect: f64,
     pub border_frac: f64,
+    /// The border on screen is a plain line rather than the coded one: see [`super::plain`].
+    pub plain: bool,
 }
 
 impl Default for AcquireParams {
@@ -52,6 +54,7 @@ impl Default for AcquireParams {
             subpixel_tabs: true,
             screen_aspect: 16.0 / 9.0,
             border_frac: 0.03,
+            plain: false,
         }
     }
 }
@@ -222,7 +225,7 @@ fn point_line_dist(p: P2, a: P2, b: P2) -> f64 {
 }
 
 /// Ramer–Douglas–Peucker on an open polyline, keeping endpoints.
-fn rdp(pts: &[P2], eps: f64, out: &mut Vec<P2>) {
+pub(super) fn rdp(pts: &[P2], eps: f64, out: &mut Vec<P2>) {
     if pts.len() < 3 {
         out.extend_from_slice(pts);
         return;
@@ -405,7 +408,7 @@ impl Quad {
 }
 
 /// Which screen edge a boundary line belongs to, from its outward normal.
-fn side_of(l: &Line) -> Side {
+pub(super) fn side_of(l: &Line) -> Side {
     if l.b.abs() >= l.a.abs() {
         if l.b < 0.0 {
             Side::Top
@@ -419,6 +422,58 @@ fn side_of(l: &Line) -> Side {
     }
 }
 
+/// Whether a blob is a solid patch of light (a lamp, a window) rather than any part of the
+/// border, which is a thin frame or, cut up by the image edge, thin strips.
+fn is_solid(blob: &Blob, mask_w: usize, mask_h: usize) -> bool {
+    let (w, h) = (blob.width(), blob.height());
+    // The border is 3% of the screen's height thick: a strip this wide would need the screen
+    // to be several times larger than the view.
+    w.min(h) * 8 > mask_w.min(mask_h) && blob.area as usize * 2 > w * h
+}
+
+/// The border when one blob is all of it: four sides, and the tabs or at least the hollow
+/// middle to prove it. Looked for before anything is pooled, so other lights in the room
+/// cannot lend the solve an edge (recorded 2026-12-27: a floor lamp beside a small screen
+/// threw the aim across the whole display).
+fn solve_alone(
+    luma: &[u8],
+    mask: &Mask,
+    labels: &[u32],
+    blobs: &[Blob],
+    lens: &Lens,
+    p: &AcquireParams,
+) -> Option<Quad> {
+    let min = p.min_size as usize;
+    let mut best: Option<Quad> = None;
+    for blob in blobs
+        .iter()
+        .take(8)
+        .filter(|b| b.width() >= min && b.height() >= min)
+        .filter(|b| !is_solid(b, mask.w, mask.h))
+    {
+        let pts = boundary_points(labels, mask.w, mask.h, blob);
+        let edges = edge_segments(&pts, mask, lens, p, Some(luma));
+        let (Some((corners, tabs)), report) = solve(&edges, mask.w, mask.h) else {
+            continue;
+        };
+        let inside_view = blob.x0 > 0 && blob.y0 > 0 && blob.x1 + 1 < mask.w && blob.y1 + 1 < mask.h;
+        if report.side_mask() != 0b1111 || (tabs < 4 && !inside_view) {
+            continue;
+        }
+        if best.is_none_or(|b| tabs > b.tabs) {
+            best = Some(Quad {
+                corners,
+                blob: *blob,
+                clipped: false,
+                from_lines: true,
+                tabs,
+                sides: 0b1111,
+            });
+        }
+    }
+    best
+}
+
 /// Half-resolution boundary points pooled over every sizeable blob (long in at least one
 /// dimension), plus the first such blob. Line fitting works on the pool because a border
 /// with its corners off frame breaks into one strip per edge.
@@ -430,10 +485,25 @@ pub fn pooled_boundary(
     blobs: &[Blob],
     min_size: usize,
 ) -> (Vec<P2>, Option<Blob>) {
+    pool(labels, mask_w, mask_h, blobs, min_size, false)
+}
+
+/// [`pooled_boundary`], with or without the solid blobs.
+fn pool(
+    labels: &[u32],
+    mask_w: usize,
+    mask_h: usize,
+    blobs: &[Blob],
+    min_size: usize,
+    solid_too: bool,
+) -> (Vec<P2>, Option<Blob>) {
     let mut pooled: Vec<P2> = Vec::new();
     let mut first: Option<Blob> = None;
     for blob in blobs.iter().take(8) {
         if blob.width().max(blob.height()) < min_size || (blob.area as usize) < 2 * min_size {
+            continue;
+        }
+        if !solid_too && is_solid(blob, mask_w, mask_h) {
             continue;
         }
         first.get_or_insert(*blob);
@@ -2005,7 +2075,7 @@ fn sane_partial(
     Ok(q)
 }
 
-fn sane_quad(
+pub(super) fn sane_quad(
     q: [P2; 4],
     mask_w: usize,
     mask_h: usize,
@@ -2046,14 +2116,37 @@ pub fn report(luma: &[u8], w: usize, h: usize, p: &AcquireParams) -> Report {
 
 /// Run the whole acquisition on a full-resolution luma frame.
 pub fn acquire(luma: &[u8], w: usize, h: usize, p: &AcquireParams) -> Option<Quad> {
+    if p.plain {
+        return super::plain::acquire(luma, w, h, p);
+    }
     let mask = decimate_threshold(luma, w, h, p.threshold);
     let (labels, blobs) = label(&mask);
     let lens = Lens::centred(p.lens_k1, w, h);
     let min = p.min_size as usize;
-    let (pooled, first) = pooled_boundary(&labels, mask.w, mask.h, &blobs, min);
-    if let Some(blob) = first {
+    if let Some(q) = solve_alone(luma, &mask, &labels, &blobs, &lens, p) {
+        return Some(q);
+    }
+    // Something dimmer may be touching the border (recorded: papers on the desk beside a
+    // laptop). The border is a lit screen, so ask for more light until it stands alone.
+    for threshold in [85, 125].into_iter().filter(|t| *t > p.threshold) {
+        let p = AcquireParams { threshold, ..*p };
+        let mask = decimate_threshold(luma, w, h, threshold);
+        let (labels, blobs) = label(&mask);
+        if let Some(q) = solve_alone(luma, &mask, &labels, &blobs, &lens, &p) {
+            return Some(q);
+        }
+    }
+    // Every light in view, only as a last resort and only if the tabs vouch for the answer: a
+    // bright window touching the border can make part of it look solid.
+    const VOUCHED: u8 = 8;
+    for solid_too in [false, true] {
+        let (pooled, first) = pool(&labels, mask.w, mask.h, &blobs, min, solid_too);
+        let Some(blob) = first else { continue };
         let edges = edge_segments(&pooled, &mask, &lens, p, Some(luma));
         if let (Some((corners, tabs)), report) = solve(&edges, mask.w, mask.h) {
+            if solid_too && tabs < VOUCHED {
+                continue;
+            }
             return Some(Quad {
                 corners,
                 blob,
@@ -2065,7 +2158,7 @@ pub fn acquire(luma: &[u8], w: usize, h: usize, p: &AcquireParams) -> Option<Qua
         }
     }
     for blob in blobs.iter().take(8) {
-        if blob.width() < min || blob.height() < min {
+        if blob.width() < min || blob.height() < min || is_solid(blob, mask.w, mask.h) {
             continue;
         }
         let pts = boundary_points(&labels, mask.w, mask.h, blob);
@@ -2185,6 +2278,39 @@ pub fn aim_pixel(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A lamp's glow beside a small border, bigger than it, and papers touching it (both
+    /// recorded 2026-12-27).
+    #[test]
+    fn a_lamp_and_papers_beside_the_border_are_ignored() {
+        let (w, h) = (640, 480);
+        let outer = [[290.0, 200.0], [540.0, 212.0], [540.0, 356.0], [282.0, 345.0]];
+        let mut img = synth_through_lens(w, h, &outer, 0.93, 0.0);
+        let p = AcquireParams {
+            lens_k1: 0.0,
+            ..Default::default()
+        };
+        let clean = acquire(&img, w, h, &p).expect("border alone");
+        for y in 0..190usize {
+            for x in 0..350usize {
+                let (dx, dy) = (x as f64 - 70.0, y as f64 + 20.0);
+                if (dx / 270.0).hypot(dy / 190.0) < 1.0 {
+                    img[y * w + x] = 200;
+                }
+            }
+        }
+        // And a sheet of paper, dimmer than the border and touching it.
+        for y in 260..330usize {
+            for x in 120..300usize {
+                img[y * w + x] = img[y * w + x].max(75);
+            }
+        }
+        let lit = acquire(&img, w, h, &p).expect("border beside a lamp");
+        assert!(lit.from_lines && lit.sides == 0b1111, "{lit:?}");
+        for (a, b) in lit.corners.iter().zip(clean.corners) {
+            assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 0.5, "{a:?} vs {b:?}");
+        }
+    }
 
     /// Draw a hollow quad border given in undistorted coordinates, as a lens with
     /// coefficient `k1` would image it.

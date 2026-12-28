@@ -377,6 +377,10 @@ struct CalibrateArgs {
     /// directory under the cache dir; pass `--debug-dir ""` to turn it off.
     #[arg(long)]
     debug_dir: Option<PathBuf>,
+    /// Shots at each target. Several tell an unsteady hand from an aim that is off there.
+    /// Holding steady (`--capture dwell` or `either`) always takes one.
+    #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=10))]
+    shots: u32,
     /// Aim points to average per target.
     #[arg(long, default_value_t = 24, hide = true)]
     samples: u32,
@@ -688,6 +692,8 @@ fn main() -> Result<()> {
     if ctx.path.exists() {
         debug!(path = %ctx.path.display(), "config loaded");
     }
+    #[cfg(target_os = "macos")]
+    sindenrs::screens::prefer(ctx.cfg.global.screen.as_deref());
     // `run`'s Reload Settings re-reads the config with the same profile selection.
     let profile = cli.profile.clone();
 
@@ -713,6 +719,8 @@ fn main() -> Result<()> {
                 } else {
                     ctx.display.overlay
                 };
+                #[cfg(target_os = "macos")]
+                sindenrs::screens::prefer(ctx.cfg.global.screen.as_deref());
                 run_all(&ctx, overlay_on, &control)?;
                 match control.take() {
                     Request::None => break Ok(()),
@@ -728,6 +736,7 @@ fn main() -> Result<()> {
                             out: None,
                             record: None,
                             debug_dir: None,
+                            shots: 1,
                             samples: 24,
                             dwell_radius: 1.2,
                             rearm_distance: 4.0,
@@ -771,10 +780,13 @@ fn main() -> Result<()> {
                 println!("wrote {}", dir.join(&name).display());
                 return Ok(());
             }
-            let scene = Arc::new(Mutex::new(sindenrs::overlay::Scene::border_only(frac)));
+            let scene = Arc::new(Mutex::new(sindenrs::overlay::Scene {
+                plain: ctx.display.plain_border(),
+                ..sindenrs::overlay::Scene::border_only(frac)
+            }));
             let stop = Arc::new(AtomicBool::new(false));
             on_ctrl_c(&stop)?;
-            sindenrs::overlay::run(scene, stop, ctx.display.aspect)
+            sindenrs::overlay::run(scene, stop, ctx.display.overlay_aspect())
         }
         Cmd::Calibrate(a) => calibrate(&ctx, *a),
         Cmd::Gun { cmd } => gun(&ctx, AnyGunCmd::User(cmd)),
@@ -2112,6 +2124,7 @@ fn track(ctx: &Ctx, a: TrackArgs) -> Result<()> {
         buffers: a.settings.buffers,
         frames: a.frames,
         record: a.record.clone(),
+        record_frames: None,
         per_frame: a.per_frame,
         report_every: Some(Duration::from_secs(1)),
         // Diagnostics: aim is reported, not steering a cursor over a letterboxed border.
@@ -2334,9 +2347,10 @@ fn run_all(
     // The border the guns track. Its window is shaped to the border and takes no input, so
     // it can sit above a running game; if there is no display, tracking still runs (the
     // border may be coming from MAME artwork).
-    let scene = Arc::new(Mutex::new(sindenrs::overlay::Scene::border_only(
-        ctx.display.border_thickness / 100.0,
-    )));
+    let scene = Arc::new(Mutex::new(sindenrs::overlay::Scene {
+        plain: ctx.display.plain_border(),
+        ..sindenrs::overlay::Scene::border_only(ctx.display.border_thickness / 100.0)
+    }));
 
     // AppKit lives on the main thread, so on macOS it takes it (for the overlay, and for the
     // menu bar item and ⌃⌥⌘Q, which quit like Ctrl-C) and the guns are supervised beside it.
@@ -2345,17 +2359,22 @@ fn run_all(
     #[cfg(target_os = "macos")]
     #[allow(clippy::needless_return)]
     {
+        // Settle which display this session uses before the trackers need to know.
+        match sindenrs::screens::resolve() {
+            Ok(name) => info!("playing on {name}"),
+            Err(e) => warn!("display: {e:#}"),
+        }
         let status = Arc::new(Mutex::new(Vec::new()));
         let live = Arc::new(Mutex::new(sindenrs::preview::Live::default()));
         // Where the letterboxed overlay will sit, so positions sent to the gun (whose
         // pointer spans the whole screen) land where the gun points. With the overlay off
         // something else draws the border, presumably over the whole screen: identity.
         let aim_map = if overlay {
-            sindenrs::overlay::aim_map(ctx.display.aspect)
+            sindenrs::overlay::aim_map(ctx.display.overlay_aspect())
                 .inspect(|m| {
                     info!(
-                        "overlay letterboxed to {:.3}: {:.1}% x {:.1}% of the screen at ({:.1}%, {:.1}%)",
-                        ctx.display.aspect,
+                        "overlay (aspect {:.3}, 0 = whole display): {:.1}% x {:.1}% of the screen at ({:.1}%, {:.1}%)",
+                        ctx.display.overlay_aspect(),
                         m.scale[0] * 100.0,
                         m.scale[1] * 100.0,
                         m.offset[0],
@@ -2385,7 +2404,7 @@ fn run_all(
                 .inspect_err(|e| warn!("heads-up display: {e:#}"))
                 .ok();
             let shown = if overlay {
-                sindenrs::overlay::run_until(scene, &stop, ctx.display.aspect)
+                sindenrs::overlay::run_until(scene, &stop, ctx.display.overlay_aspect())
                     .inspect_err(|e| warn!("overlay: {e:#}; tracking continues without it"))
                     .is_ok()
             } else {
@@ -2412,7 +2431,7 @@ fn run_all(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = control; // the menu that uses it is macOS-only
-        let aspect = ctx.display.aspect;
+        let aspect = ctx.display.overlay_aspect();
         let overlay_thread = overlay.then(|| {
             let stop = stop.clone();
             std::thread::Builder::new()
@@ -2546,7 +2565,9 @@ fn supervise_guns(
                 hover_smoothing: ctx.display.hover_smoothing,
                 buffers: 4,
                 frames: 0,
-                record: None,
+                // Diagnostics: what the camera saw in the first 30 seconds of play.
+                record: std::env::var_os("SINDENRS_RECORD").map(PathBuf::from),
+                record_frames: Some(1800),
                 per_frame: false,
                 report_every: None,
                 aim_map,
@@ -2920,6 +2941,95 @@ fn grid_targets(n: u32) -> Vec<[f64; 2]> {
     out
 }
 
+/// Per target: how far off the shots were on average, and how far apart they landed. A tight
+/// group that is off is the tracking or the calibration; a wide one is the hand.
+fn print_groups(shots: &[Shot], targets: &[[f64; 2]]) {
+    for (i, want) in targets.iter().enumerate() {
+        let group: Vec<_> = shots.iter().filter(|s| s.target == i).collect();
+        if group.len() < 2 {
+            continue;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let n = group.len() as f64;
+        let mean = [0, 1].map(|k| group.iter().map(|s| s.got[k]).sum::<f64>() / n);
+        let apart = group
+            .iter()
+            .map(|s| (s.got[0] - mean[0]).hypot(s.got[1] - mean[1]))
+            .fold(0.0_f64, f64::max);
+        println!(
+            "  group {:>2}: off by dx {:+.2}% dy {:+.2}%, shots within {apart:.2}% of each other's middle",
+            i + 1,
+            mean[0] - want[0],
+            mean[1] - want[1]
+        );
+    }
+}
+
+/// How long the finished calibration stays up, showing where each shot read.
+const RESULTS_FOR: Duration = Duration::from_secs(3);
+
+/// A calibration shot reading further than this from its target, in percent of the screen, is
+/// not a measurement of the bore.
+const MAX_TARGET_ERROR: f64 = 20.0;
+
+/// How far one shot's bore offset may sit from the median, in percent of the camera frame.
+const MAX_BORE_STRAY: f64 = 2.0;
+
+/// A bore offset agreed on by most of the shots.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BoreFit {
+    cal: [f64; 2],
+    spread: [f64; 2],
+    kept: usize,
+}
+
+/// The bore offset from one estimate per shot: the mean of those near the median, so a stray
+/// shot cannot drag it. `None` unless at least two thirds of all `targets` agree.
+fn fit_bore(cals: &[[f64; 2]], targets: usize) -> Option<BoreFit> {
+    if cals.is_empty() {
+        return None;
+    }
+    let mid = [0, 1].map(|k| median(cals.iter().map(|c| c[k]).collect()));
+    let near: Vec<_> = cals
+        .iter()
+        .filter(|c| (c[0] - mid[0]).hypot(c[1] - mid[1]) <= MAX_BORE_STRAY)
+        .collect();
+    if near.len() * 3 < targets * 2 {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let n = near.len() as f64;
+    let cal = [0, 1].map(|k| near.iter().map(|c| c[k]).sum::<f64>() / n);
+    let spread =
+        [0, 1].map(|k| (near.iter().map(|c| (c[k] - cal[k]).powi(2)).sum::<f64>() / n).sqrt());
+    Some(BoreFit {
+        cal,
+        spread,
+        kept: near.len(),
+    })
+}
+
+#[cfg(test)]
+mod bore_tests {
+    use super::fit_bore;
+
+    #[test]
+    fn a_stray_shot_does_not_move_the_fit() {
+        let mut cals = vec![[1.0, 0.5]; 8];
+        cals.push([12.0, -9.0]);
+        let f = fit_bore(&cals, 9).expect("eight of nine agree");
+        assert_eq!((f.cal, f.kept), ([1.0, 0.5], 8));
+    }
+
+    #[test]
+    fn shots_that_disagree_are_refused() {
+        let cals: Vec<_> = (0..9).map(|i| [f64::from(i) * 5.0, 0.0]).collect();
+        assert_eq!(fit_bore(&cals, 9), None);
+        assert_eq!(fit_bore(&[[1.0, 1.0]; 5], 9), None, "too few of the targets");
+        assert_eq!(fit_bore(&[], 9), None);
+    }
+}
+
 /// Detection over recorded frames, with an optional lens fit.
 fn replay(ctx: &Ctx, a: &ReplayArgs) -> Result<()> {
     use sindenrs::vision::acquire::{acquire, edge_segments, flip_luma, solve, AcquireParams};
@@ -2937,6 +3047,7 @@ fn replay(ctx: &Ctx, a: &ReplayArgs) -> Result<()> {
         subpixel_tabs: !a.no_subpixel_tabs,
         screen_aspect: ctx.display.aspect,
         border_frac: ctx.display.border_thickness / 100.0,
+        plain: ctx.display.plain_border(),
         ..Default::default()
     };
     let mut files: Vec<PathBuf> = Vec::new();
@@ -3155,13 +3266,20 @@ fn quality_tag(q: sindenrs::overlay::Quality) -> &'static str {
     }
 }
 
+/// One counted shot.
+#[derive(Clone, Copy, Debug)]
+struct Shot {
+    target: usize,
+    got: [f64; 2],
+    /// The border as seen in the frame that read closest to `got`, needed to turn a
+    /// screen-space error back into a camera-space bore offset.
+    quad: [[f64; 2]; 4],
+}
+
 /// What the measuring thread hands back.
 #[derive(Default)]
 struct AimResult {
-    measured: Vec<Option<[f64; 2]>>,
-    /// The border quad seen at each capture, needed to turn a screen-space error back into a
-    /// camera-space bore offset.
-    quads: Vec<Option<[[f64; 2]; 4]>>,
+    shots: Vec<Shot>,
     gun_id: Option<String>,
     frames: u64,
     usable: u64,
@@ -3185,10 +3303,13 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
     let targets = grid_targets(a.grid);
     let port = select_port(ctx)?;
     let camera = camera_for_port(&port)?;
+    // The full-screen gallery would hide the system's camera prompt.
+    #[cfg(target_os = "macos")]
+    sindenrs::camera::avfoundation::ensure_access()?;
     // The measurements compare aims to targets in border percent; the map only keeps the
     // OS cursor under the gun while the letterboxed overlay is up (macOS).
     #[cfg(target_os = "macos")]
-    let aim_map = sindenrs::overlay::aim_map(ctx.display.aspect)
+    let aim_map = sindenrs::overlay::aim_map(ctx.display.overlay_aspect())
         .inspect_err(|e| warn!("overlay placement: {e:#}; sending positions unmapped"))
         .unwrap_or_default();
     #[cfg(not(target_os = "macos"))]
@@ -3207,6 +3328,7 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         buffers: 4,
         frames: 0,
         record: a.record.clone(),
+        record_frames: None,
         per_frame: false,
         report_every: None,
         aim_map,
@@ -3217,9 +3339,12 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
 
     let scene = Arc::new(Mutex::new(Scene {
         border_frac: ctx.display.border_thickness / 100.0,
+        plain: ctx.display.plain_border(),
         targets: targets.clone(),
         current: Some(0),
         measured: vec![None; targets.len()],
+        gems: cfg!(target_os = "macos"),
+        sounds: ctx.cfg.global.sounds,
         ..Default::default()
     }));
     let stop = Arc::new(AtomicBool::new(false));
@@ -3230,10 +3355,9 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         .inspect_err(|e| warn!("quit hot key: {e:#}"))
         .ok();
 
-    println!("Aim at the ringed target and pull the trigger. Escape quits.");
-    println!("The overlay shows everything: the ring is the target, the dot is where the driver");
-    println!("thinks you are pointing, and the square bottom-left is green only while the whole");
-    println!("border is in the camera's view.");
+    println!("Shoot the target at its centre dot. Escape quits.");
+    println!("The box at the bottom left is green only while the whole border is in the camera's");
+    println!("view; a shot that does not count flashes red.");
 
     // The window event loop must own the main thread, so the measuring runs on a worker.
     let debug_dir = match &a.debug_dir {
@@ -3309,8 +3433,6 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
             let use_dwell = matches!(a.capture, CaptureMode::Dwell | CaptureMode::Either);
             let use_trigger = matches!(a.capture, CaptureMode::Trigger | CaptureMode::Either);
             let mut out = AimResult {
-                measured: vec![None; targets.len()],
-                quads: vec![None; targets.len()],
                 gun_id: id.clone(),
                 ..Default::default()
             };
@@ -3324,12 +3446,23 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                 }
             };
             let mut idx = 0usize;
+            let shots_each = if use_dwell { 1 } else { a.shots };
+            let mut hits = 0u32;
             let mut trigger_was_down = false;
-            let mut ring: std::collections::VecDeque<(Instant, [f64; 2])> = std::collections::VecDeque::new();
+            let mut ring: std::collections::VecDeque<(Instant, [f64; 2], [[f64; 2]; 4])> = std::collections::VecDeque::new();
             let mut pending: Option<Instant> = None;
             let mut dwell_armed = true;
             let mut captured_at: Option<[f64; 2]> = None;
+            let mut finished: Option<Instant> = None;
             let mut hook = |s: &Sample| -> Flow {
+                // All shot: let the last gem finish breaking and the results be seen.
+                if let Some(t) = finished {
+                    return if t.elapsed() < RESULTS_FOR {
+                        Flow::Continue
+                    } else {
+                        Flow::Stop
+                    };
+                }
                 out.frames += 1;
                 let mut pressed = false;
                 for ev in s.events {
@@ -3358,13 +3491,14 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                     }
                     _ => (None, Quality::Lost),
                 };
-                if let Some(aim) = usable {
-                    ring.push_back((now, aim));
+                if let (Some(aim), Some(q)) = (usable, s.quad.as_ref()) {
+                    ring.push_back((now, aim, q.corners));
                 }
-                while ring.front().is_some_and(|(t, _)| now.duration_since(*t) > window) {
+                while ring.front().is_some_and(|(t, ..)| now.duration_since(*t) > window) {
                     ring.pop_front();
                 }
                 if let Ok(mut sc) = scene.lock() {
+                    sc.shots += u32::from(pressed);
                     sc.aim = s.aim;
                     sc.quality = quality;
                     sc.solve = sindenrs::overlay::SolveInfo {
@@ -3380,9 +3514,9 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                     save(&debug_dir, &format!("t{:02}-shot{:02}-pull-{}.{}", idx + 1, shot, quality_tag(quality), s.raw_ext), s.raw);
                 }
                 let steady = use_dwell && dwell_armed && ring.len() >= a.samples.max(4) as usize && {
-                    let mx = median(ring.iter().map(|(_, p)| p[0]).collect());
-                    let my = median(ring.iter().map(|(_, p)| p[1]).collect());
-                    ring.iter().all(|(_, p)| (p[0] - mx).hypot(p[1] - my) <= a.dwell_radius)
+                    let mx = median(ring.iter().map(|(_, p, _)| p[0]).collect());
+                    let my = median(ring.iter().map(|(_, p, _)| p[1]).collect());
+                    ring.iter().all(|(_, p, _)| (p[0] - mx).hypot(p[1] - my) <= a.dwell_radius)
                 };
                 let ready = ring.len() >= min_good;
                 if !(ready && (steady || pending.is_some())) {
@@ -3405,13 +3539,18 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                     }
                     return Flow::Continue;
                 }
+                // Only the latest frames count: the older ones often still show the gun swinging
+                // onto the target, which refused shots that were perfectly aimed (29 of 80 in the
+                // 2026-12-27 session, every one of them on its target when the trigger went).
+                let recent = ring.len() - min_good;
                 let got = [
-                    median(ring.iter().map(|(_, p)| p[0]).collect()),
-                    median(ring.iter().map(|(_, p)| p[1]).collect()),
+                    median(ring.iter().skip(recent).map(|(_, p, _)| p[0]).collect()),
+                    median(ring.iter().skip(recent).map(|(_, p, _)| p[1]).collect()),
                 ];
                 let scatter = ring
                     .iter()
-                    .map(|(_, p)| (p[0] - got[0]).hypot(p[1] - got[1]))
+                    .skip(recent)
+                    .map(|(_, p, _)| (p[0] - got[0]).hypot(p[1] - got[1]))
                     .fold(0.0_f64, f64::max);
                 if scatter > a.steady_tolerance {
                     println!(
@@ -3428,6 +3567,22 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                 }
                 let want = targets[idx];
                 let err = (got[0] - want[0]).hypot(got[1] - want[1]);
+                // No bore offset puts a shot this far out: the gun was aimed at something else,
+                // or tracking is wrong. Either way it says nothing about the calibration.
+                if err > MAX_TARGET_ERROR {
+                    if pending.is_some() {
+                        println!(
+                            "  target {:>2}: read ({:.1}%, {:.1}%), nowhere near the target; not used. Aim at the ringed target and pull again.",
+                            idx + 1, got[0], got[1]
+                        );
+                        if let Ok(mut sc) = scene.lock() {
+                            sc.flash_until = Some(now + Duration::from_millis(700));
+                        }
+                    }
+                    pending = None;
+                    ring.clear();
+                    return Flow::Continue;
+                }
                 println!(
                     "  target {:>2}: want ({:5.1}%, {:5.1}%)  got ({:5.1}%, {:5.1}%)  dx {:+6.2} dy {:+6.2}  err {:5.2}%  [{}, {} frames]",
                     idx + 1,
@@ -3437,20 +3592,45 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                     ring.len()
                 );
                 save(&debug_dir, &format!("t{:02}-shot{:02}-measured.{}", idx + 1, shot, s.raw_ext), s.raw);
-                out.measured[idx] = Some(got);
-                out.quads[idx] = s.quad.as_ref().map(|q| q.corners);
+                // The last frame may be a bad one even when the median is good, so take the
+                // border from the frame that agrees with it best.
+                let off = |p: &[f64; 2]| (p[0] - got[0]).hypot(p[1] - got[1]);
+                if let Some((.., quad)) = ring
+                    .iter()
+                    .skip(recent)
+                    .min_by(|a, b| off(&a.1).total_cmp(&off(&b.1)))
+                {
+                    out.shots.push(Shot {
+                        target: idx,
+                        got,
+                        quad: *quad,
+                    });
+                }
                 captured_at = Some(got);
                 pending = None;
                 dwell_armed = false;
                 ring.clear();
+                hits += 1;
+                if hits < shots_each {
+                    if let Ok(mut sc) = scene.lock() {
+                        sc.chips = hits;
+                    }
+                    return Flow::Continue;
+                }
+                hits = 0;
+                let here = |k: usize| {
+                    median(out.shots.iter().filter(|s| s.target == idx).map(|s| s.got[k]).collect())
+                };
+                let got = [here(0), here(1)];
                 idx += 1;
                 if let Ok(mut sc) = scene.lock() {
+                    sc.chips = 0;
                     sc.measured[idx - 1] = Some(got);
                     sc.current = (idx < targets.len()).then_some(idx);
                     sc.done = idx >= targets.len();
                 }
                 if idx >= targets.len() {
-                    return Flow::Stop;
+                    finished = Some(Instant::now());
                 }
                 Flow::Continue
             };
@@ -3468,7 +3648,16 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         })?
     };
 
-    sindenrs::overlay::run(scene, stop, ctx.display.aspect)?;
+    #[cfg(target_os = "macos")]
+    let backdrop = sindenrs::overlay::backdrop()
+        .inspect_err(|e| warn!("backdrop: {e:#}"))
+        .ok();
+    let shown = sindenrs::overlay::run(scene, stop.clone(), ctx.display.overlay_aspect());
+    // Escape closes the window; the measuring thread has to hear of it.
+    stop.store(true, Ordering::Relaxed);
+    #[cfg(target_os = "macos")]
+    drop(backdrop);
+    shown?;
     let out = worker
         .join()
         .map_err(|_| anyhow!("the measuring thread panicked"))??;
@@ -3493,11 +3682,13 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         println!("no events were received from the gun, so the trigger could not be used");
     }
     let done: Vec<(usize, [f64; 2], [f64; 2])> = out
-        .measured
+        .shots
         .iter()
-        .enumerate()
-        .filter_map(|(i, m)| m.map(|g| (i, targets[i], g)))
+        .map(|s| (s.target, targets[s.target], s.got))
         .collect();
+    let reached = (0..targets.len())
+        .filter(|i| out.shots.iter().any(|s| s.target == *i))
+        .count();
     if done.is_empty() {
         println!("no targets measured");
         return Ok(());
@@ -3514,12 +3705,16 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         dx.iter().sum::<f64>() / dx.len() as f64,
         dy.iter().sum::<f64>() / dy.len() as f64,
     ];
-    println!("\n{} of {} targets measured", done.len(), targets.len());
+    println!(
+        "\n{reached} of {} targets measured, {} shots",
+        targets.len(),
+        done.len()
+    );
+    print_groups(&out.shots, &targets);
     println!("error: mean {mean:.2}% of screen, max {max:.2}%");
     // Launched from the menu there is no terminal, so the result goes to the log too.
     info!(
-        "calibration: {} of {} targets measured, mean error {mean:.2}% of screen, max {max:.2}%",
-        done.len(),
+        "calibration: {reached} of {} targets measured, mean error {mean:.2}% of screen, max {max:.2}%",
         targets.len()
     );
     println!(
@@ -3547,10 +3742,8 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
         let d = &ctx.display;
         let flip = flip_from_config(d.flip);
         let mut cals = Vec::new();
-        for (i, want, _got) in &done {
-            let Some(corners) = out.quads[*i] else {
-                continue;
-            };
+        for shot in &out.shots {
+            let (want, corners) = (targets[shot.target], shot.quad);
             // Undo the trims to get the raw solve the homography must produce.
             let raw = [
                 (want[0] - d.offset_x) / d.ratio_x,
@@ -3572,19 +3765,24 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<()> {
                 (unflipped[1] - fhf / 2.0) * 100.0 / (fhf * d.orientation),
             ]);
         }
-        if !cals.is_empty() {
-            let n = cals.len() as f64;
-            let cal = [
-                cals.iter().map(|c| c[0]).sum::<f64>() / n,
-                cals.iter().map(|c| c[1]).sum::<f64>() / n,
-            ];
-            let spread = [
-                (cals.iter().map(|c| (c[0] - cal[0]).powi(2)).sum::<f64>() / n).sqrt(),
-                (cals.iter().map(|c| (c[1] - cal[1]).powi(2)).sum::<f64>() / n).sqrt(),
-            ];
+        // Judged against the shots a full round would have, so stopping early is not enough.
+        let per_target = if matches!(a.capture, CaptureMode::Trigger) {
+            a.shots as usize
+        } else {
+            1
+        };
+        let fit = fit_bore(&cals, targets.len() * per_target);
+        if fit.is_none() {
+            println!("\nthe shots do not agree well enough to calibrate from; nothing saved. Try again, holding steady on each target.");
+            warn!("calibration rejected: the shots do not agree; nothing saved");
+        }
+        if let Some(BoreFit { cal, spread, kept }) = fit {
+            if kept < cals.len() {
+                println!("\n{} stray shot(s) left out", cals.len() - kept);
+            }
             println!(
                 "\nbore calibration from {} point(s): x {:+.2}%, y {:+.2}% of frame (agreement +/-{:.2}, {:.2})",
-                cals.len(), cal[0], cal[1], spread[0], spread[1]
+                kept, cal[0], cal[1], spread[0], spread[1]
             );
             println!(
                 "current aim pixel ({:.1}, {:.1}) of {fw}x{fh}",

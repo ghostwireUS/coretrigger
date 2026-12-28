@@ -259,6 +259,11 @@ mod tests {
             parse_avfoundation_id("0x834100032e49210"),
             Some((0x0834_1000, 0x32e4, 0x9210))
         );
+        // Observed on hardware for a SindenCamA at 0x00121000 (a location with a zero top byte).
+        assert_eq!(
+            parse_avfoundation_id("0x12100016d01095"),
+            Some((0x0012_1000, 0x16d0, 0x1095))
+        );
         assert_eq!(parse_avfoundation_id("Camo"), None);
         assert_eq!(parse_avfoundation_id("0x32e49210"), None);
     }

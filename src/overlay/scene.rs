@@ -19,6 +19,8 @@ pub enum Quality {
 pub struct Scene {
     /// Border thickness as a fraction of the shorter screen dimension.
     pub border_frac: f64,
+    /// Four plain lines instead of the coded border.
+    pub plain: bool,
     /// Calibration targets in screen percent; empty draws just the border.
     pub targets: Vec<[f64; 2]>,
     /// Which target is being measured.
@@ -36,6 +38,15 @@ pub struct Scene {
     /// Draw nothing at all (the window stays, fully transparent): the border switched off
     /// from the macOS menu bar, e.g. while the game or MAME artwork draws its own.
     pub hidden: bool,
+    /// Targets are animated gems the backend draws ([`super::Backend::animate`]) rather than the
+    /// plain ringed crosses.
+    pub gems: bool,
+    /// Counted hits on the current gem that have not finished it; each chips it.
+    pub chips: u32,
+    /// Trigger pulls so far; each new one is a gunshot.
+    pub shots: u32,
+    /// Play the calibration's sound effects.
+    pub sounds: bool,
 }
 
 /// What the tracker's last solve was built from, shown so the operator can tell a

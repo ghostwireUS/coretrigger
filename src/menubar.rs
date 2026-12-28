@@ -3,7 +3,7 @@
 //! shortcuts (⌃⌥C reticle, ⌃⌥P camera view, besides the two below) that work from anywhere,
 //! games included: ⌃⌥B shows or hides the border (close to Alt-B in the vendor's Windows software; macOS
 //! ignores Option-only hot keys)
-//! and ⌃⌥⌘Q quits. Quitting sets the same stop flag as Ctrl-C, so `run` shuts down cleanly.
+//! ⌃⌥D moves play to the next display, and ⌃⌥⌘Q quits. Quitting sets the same stop flag as Ctrl-C, so `run` shuts down cleanly.
 //!
 //! The hotkey uses Carbon's `RegisterEventHotKey`, which needs no Accessibility or Input
 //! Monitoring permission (unlike an `NSEvent` global monitor). Both it and the menu are
@@ -67,6 +67,8 @@ mod carbon {
     /// `kVK_ANSI_C`, `kVK_ANSI_P`.
     pub const KEY_C: u32 = 0x08;
     pub const KEY_P: u32 = 0x23;
+    /// `kVK_ANSI_D`.
+    pub const KEY_D: u32 = 0x02;
 
     #[link(name = "Carbon", kind = "framework")]
     extern "C" {
@@ -106,12 +108,34 @@ const QUIT: u32 = 1;
 const TOGGLE_BORDER: u32 = 2;
 const TOGGLE_RETICLE: u32 = 3;
 const TOGGLE_CAMERA: u32 = 4;
+const NEXT_SCREEN: u32 = 5;
 
 /// What the hot keys act on; boxed so the handler can hold a stable pointer to it.
 struct HotKeys {
     stop: Arc<AtomicBool>,
     scene: Arc<Mutex<Scene>>,
     live: Arc<Mutex<Live>>,
+    control: Arc<Control>,
+    config_path: PathBuf,
+}
+
+/// Play on display number `index` of the menu's list: save the choice and restart the session
+/// there (the border, reticle and cursor all move with it).
+fn choose_screen(index: usize, control: &Control, stop: &AtomicBool, config: &std::path::Path) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let (displays, current) = crate::screens::list(mtm);
+    let Some(chosen) = displays.get(index).filter(|_| index != current) else {
+        return;
+    };
+    if let Err(e) = crate::config::save_screen(config, chosen.key()) {
+        tracing::warn!("could not save the display choice: {e:#}");
+        return;
+    }
+    tracing::info!("playing on {} from now on", chosen.label());
+    control.set(Request::Reload);
+    stop.store(true, Ordering::Relaxed);
 }
 
 /// Flip the heads-up display's reticle or camera view, and log it.
@@ -165,6 +189,13 @@ extern "C" fn on_hot_key(_call: *mut c_void, event: *mut c_void, user: *mut c_vo
             }
             TOGGLE_RETICLE => toggle_live(&keys.live, true),
             TOGGLE_CAMERA => toggle_live(&keys.live, false),
+            NEXT_SCREEN => {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    let (names, current) = crate::screens::list(mtm);
+                    let next = (current + 1) % names.len().max(1);
+                    choose_screen(next, &keys.control, &keys.stop, &keys.config_path);
+                }
+            }
             other => tracing::warn!("unknown hot key id {other}"),
         }
     }
@@ -250,6 +281,14 @@ define_class!(
         #[unsafe(method(toggleCamera:))]
         fn toggle_camera(&self, _sender: Option<&AnyObject>) {
             toggle_live(&self.ivars().live, false);
+        }
+
+        #[unsafe(method(chooseScreen:))]
+        fn choose_screen(&self, sender: Option<&NSMenuItem>) {
+            let iv = self.ivars();
+            if let Some(i) = sender.and_then(|s| usize::try_from(s.tag()).ok()) {
+                choose_screen(i, &iv.control, &iv.stop, &iv.config_path);
+            }
         }
 
         #[unsafe(method(calibrate:))]
@@ -378,6 +417,24 @@ impl Target {
             menu.addItem(&item);
         }
         menu.addItem(&NSMenuItem::separatorItem(mtm));
+        // Play On ▸ one entry per attached display, the one in use ticked.
+        let (names, current) = crate::screens::list(mtm);
+        let play_on = self.item("Play On", None, "");
+        play_on.setEnabled(true);
+        let displays = NSMenu::new(mtm);
+        displays.setAutoenablesItems(false);
+        for (i, display) in names.iter().enumerate() {
+            let entry = self.item(&display.label(), Some(sel!(chooseScreen:)), "");
+            entry.setTag(isize::try_from(i).unwrap_or(-1));
+            entry.setState(if i == current {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+            displays.addItem(&entry);
+        }
+        play_on.setSubmenu(Some(&displays));
+        menu.addItem(&play_on);
         menu.addItem(&self.item("Calibrate…", Some(sel!(calibrate:)), ""));
         menu.addItem(&self.item("Edit Settings…", Some(sel!(editSettings:)), ""));
         menu.addItem(&self.item("Reload Settings", Some(sel!(reloadSettings:)), ""));
@@ -428,6 +485,8 @@ impl MenuBar {
             stop: stop.clone(),
             scene: scene.clone(),
             live: live.clone(),
+            control: control.clone(),
+            config_path: config_path.clone(),
         });
         let target = Target::new(
             mtm,
@@ -502,6 +561,7 @@ impl MenuBar {
                 for (key, id, name) in [
                     (carbon::KEY_C, TOGGLE_RETICLE, "⌃⌥C"),
                     (carbon::KEY_P, TOGGLE_CAMERA, "⌃⌥P"),
+                    (carbon::KEY_D, NEXT_SCREEN, "⌃⌥D"),
                 ] {
                     hot_keys.push(register(
                         key,

@@ -22,7 +22,7 @@ pub fn export(dir: &Path, name: &str, w: u32, h: u32, border_frac: f64) -> Resul
         w: i64::from(w),
         h: i64::from(h),
     };
-    draw_border(&mut c, w, h, border_frac);
+    draw_border(&mut c, w, h, border_frac, false);
     let rgba: Vec<[u8; 4]> = px
         .iter()
         .map(|&p| {

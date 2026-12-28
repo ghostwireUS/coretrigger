@@ -77,6 +77,8 @@ pub struct TrackerOptions {
     pub frames: u32,
     /// Save frames and a CSV here.
     pub record: Option<PathBuf>,
+    /// Stop recording after this many frames, counted from the first with the border in view.
+    pub record_frames: Option<u32>,
     /// Print one line per frame (diagnostics).
     pub per_frame: bool,
     /// Report a status line every `report_every` (None = never).
@@ -340,6 +342,7 @@ pub fn run_tracker_with(
         lens_k1: opts.lens_k1,
         screen_aspect: d.aspect,
         border_frac: d.border_thickness / 100.0,
+        plain: d.plain_border(),
         ..Default::default()
     };
     // Corners come out in undistorted pixels, so the aim pixel has to be undistorted too.
@@ -370,6 +373,7 @@ pub fn run_tracker_with(
     }
 
     let start = Instant::now();
+    let mut recorded = 0u32;
     let mut n = 0u32;
     let mut found = 0u64;
     let mut proc_sum = Duration::ZERO;
@@ -402,6 +406,15 @@ pub fn run_tracker_with(
     };
     #[cfg(target_os = "macos")]
     let synthesising = cursor.is_some();
+    // macOS maps the gun's HID pointer onto the display the cursor is on: keep it on ours.
+    #[cfg(target_os = "macos")]
+    let hid_home = if gun.is_some() && !synthesising {
+        Some(crate::cursor::HidHome::new()?)
+    } else {
+        None
+    };
+    #[cfg(target_os = "macos")]
+    let mut game_pointer = hid_home.as_ref().map(|_| crate::cursor::GamePointer::new());
     #[cfg(not(target_os = "macos"))]
     let synthesising = {
         let _ = opts.cursor;
@@ -508,6 +521,12 @@ pub fn run_tracker_with(
                     // The gun's own HID pointer is the cursor: hold it at the best available
                     // aim every frame.
                     let [x, y] = opts.aim_map.apply(a);
+                    // Only on a fresh aim, so a trackpad on another display is left alone
+                    // while the gun is not pointed at the border.
+                    #[cfg(target_os = "macos")]
+                    if let (Some(h), true) = (hid_home.as_ref(), aim.is_some()) {
+                        h.ensure(x, y);
+                    }
                     send_position(g, x, y, &mut writes)?;
                 }
             }
@@ -542,6 +561,10 @@ pub fn run_tracker_with(
                 let [x, y] = opts.aim_map.apply(p);
                 send_position(g, x, y, &mut writes)?;
             }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(p) = game_pointer.as_mut() {
+            p.update(aim.is_some());
         }
         if aim.is_some() {
             last_aim = aim;
@@ -594,7 +617,18 @@ pub fn run_tracker_with(
                 }
             }
         }
-        if let Some(f) = csv.as_mut() {
+        if let (Some(max), Some(_)) = (opts.record_frames, &csv) {
+            if recorded == 0 && quad.is_none() {
+                // Nothing to look at yet.
+            } else if recorded < max {
+                recorded += 1;
+            } else {
+                info!("[{name}] recorded {recorded} frames");
+                csv = None;
+            }
+        }
+        let recording = opts.record_frames.is_none() || recorded > 0;
+        if let Some(f) = csv.as_mut().filter(|_| recording) {
             let (c, clipped, tabs) = quad.map_or(([[f64::NAN; 2]; 4], false, 0), |q| {
                 (q.corners, q.clipped, q.tabs)
             });

@@ -111,6 +111,12 @@ pub struct Global {
     pub lens_k1: f64,
     /// What moves the system cursor on macOS (ignored elsewhere, where it is always the gun).
     pub cursor: CursorDriver,
+    /// The display to play on (macOS): "built-in" for the Mac's own, "external" for the first
+    /// other one, or a display's name as the menu's Play On list shows it. The primary display
+    /// when unset or not attached.
+    pub screen: Option<String>,
+    /// Gunshot and shatter sounds during calibration.
+    pub sounds: bool,
 }
 
 /// What moves the system cursor on macOS.
@@ -136,6 +142,8 @@ impl Default for Global {
             recoil_gap_ms: 5,
             lens_k1: -0.178,
             cursor: CursorDriver::Driver,
+            screen: None,
+            sounds: true,
         }
     }
 }
@@ -162,6 +170,19 @@ pub enum Exposure {
 #[serde(rename_all = "lowercase")]
 pub enum AutoWord {
     Auto,
+}
+
+/// What the border looks like.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BorderStyle {
+    /// A thick frame with tabs along its inner edge, which tracks even when the camera sees only
+    /// part of it (sitting close to a large screen). Drawn at `aspect`.
+    #[default]
+    Coded,
+    /// Four straight lines around the whole display, as thin as `border_thickness`. The camera
+    /// has to see all of it.
+    Plain,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -203,6 +224,7 @@ pub struct Display {
     /// tab tips lie on screen, which lets a single visible side solve near that side.
     pub aspect: f64,
     pub border_thickness: f64,
+    pub border_style: BorderStyle,
     /// Draw the border on screen while `run` is tracking. Turn it off when something else
     /// draws the border (MAME artwork exported with `sindenrs border export`).
     pub overlay: bool,
@@ -231,6 +253,7 @@ impl Default for Display {
             hover_smoothing: 0.5,
             aspect: 16.0 / 9.0,
             border_thickness: 3.0,
+            border_style: BorderStyle::Coded,
             overlay: true,
         }
     }
@@ -260,10 +283,24 @@ pub struct DisplayOverrides {
     pub hover_smoothing: Option<f64>,
     pub aspect: Option<f64>,
     pub border_thickness: Option<f64>,
+    pub border_style: Option<BorderStyle>,
     pub overlay: Option<bool>,
 }
 
 impl Display {
+    pub fn plain_border(&self) -> bool {
+        self.border_style == BorderStyle::Plain
+    }
+
+    /// The shape to draw the border in: 0 for a plain one, which follows the display's own.
+    pub fn overlay_aspect(&self) -> f64 {
+        if self.plain_border() {
+            0.0
+        } else {
+            self.aspect
+        }
+    }
+
     pub fn with_overrides(&self, o: &DisplayOverrides) -> Self {
         Self {
             threshold: o.threshold.unwrap_or(self.threshold),
@@ -286,6 +323,7 @@ impl Display {
             hover_smoothing: o.hover_smoothing.unwrap_or(self.hover_smoothing),
             aspect: o.aspect.unwrap_or(self.aspect),
             border_thickness: o.border_thickness.unwrap_or(self.border_thickness),
+            border_style: o.border_style.unwrap_or(self.border_style),
             overlay: o.overlay.unwrap_or(self.overlay),
         }
     }
@@ -761,6 +799,37 @@ fn merge_tables(base: &mut toml::Table, over: &toml::Table) {
     }
 }
 
+/// `text` with `global.screen` set, everything else (comments included) left as it was.
+fn with_screen(text: &str, screen: &str) -> anyhow::Result<String> {
+    let mut doc: toml_edit::DocumentMut = text.parse()?;
+    if !doc.contains_key("global") {
+        doc["global"] = toml_edit::table();
+    }
+    doc["global"]["screen"] = toml_edit::value(screen);
+    let out = doc.to_string();
+    // Never write a file the next start could not read.
+    let _: Config = toml::from_str(&out)?;
+    Ok(out)
+}
+
+/// Save the display to play on into the configuration file, creating it if need be.
+pub fn save_screen(path: &std::path::Path, screen: &str) -> anyhow::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let out = with_screen(&text, screen)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // Write beside it and rename, so an interrupted save cannot leave half a file.
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, out)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 /// Remove every key of `t` whose value equals the default's; drop tables left empty.
 fn prune_defaults(t: &mut toml::Table, def: &toml::Table) {
     t.retain(|k, v| match (v, def.get(k)) {
@@ -778,7 +847,8 @@ pub fn example_header() -> &'static str {
     "# sindenrs configuration. Every key is optional; `sindenrs config show --defaults` lists\n\
      # them all with their defaults, and `sindenrs config show` prints what is in effect.\n\
      #\n\
-     # [global]    log, profile, auto_recover, recoil_gap_ms, lens_k1, cursor (macOS: driver|gun)\n\
+     # [global]    log, profile, auto_recover, recoil_gap_ms, lens_k1, cursor (macOS: driver|gun),\n\
+     #             screen (macOS: \"built-in\", \"external\" or a display's name), sounds\n\
      # [display]   camera and tracking tuning for the screen in front of you: threshold,\n\
      #             exposure, contrast, border_thickness, aspect, overlay, offset/ratio trims\n\
      # [profiles.<name>]  any subset of [display]; pick one with --profile or global.profile\n\
@@ -792,6 +862,20 @@ pub fn example_header() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_the_screen_keeps_the_rest_of_the_file() {
+        let before = "# mine\n[global]\ncursor = \"gun\" # why\n\n[display]\nflip = \"none\"\n";
+        let after = with_screen(before, "LG \"27\"").expect("edit");
+        assert!(after.contains("# mine") && after.contains("# why"), "{after}");
+        let c: Config = toml::from_str(&after).expect("parse");
+        assert_eq!(c.global.screen.as_deref(), Some("LG \"27\""));
+        assert_eq!(c.global.cursor, CursorDriver::Gun);
+        assert_eq!(c.display.flip, Flip::None);
+        let fresh: Config = toml::from_str(&with_screen("", "A").expect("edit")).expect("parse");
+        assert_eq!(fresh.global.screen.as_deref(), Some("A"));
+        assert!(with_screen("not toml [", "A").is_err());
+    }
 
     #[test]
     fn defaults_round_trip() {
