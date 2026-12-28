@@ -123,6 +123,9 @@ its hub port, so `uhubctl` port power-cycling cannot cold-boot it: only repluggi
 recovers. So: read everything (queries 101/102/104/105/111…) before 121, never after —
 positions and events remain fine (`runtime::prepare_gun` enforces the order).
 
+`docs/STATUS.md` is the owner's plain-language page on where the project stands: update it when
+something lands or is confirmed on the real gun, and say there what was not checked.
+
 ## Commits
 
 Commit work as you finish it, without being asked. One commit per work item — a self-contained

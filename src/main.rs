@@ -697,7 +697,7 @@ fn main() -> Result<()> {
         debug!(path = %ctx.path.display(), "config loaded");
     }
     #[cfg(target_os = "macos")]
-    sindenrs::screens::prefer(ctx.cfg.global.screen.as_deref());
+    sindenrs::screens::prefer(ctx.cfg.screen());
     // `run`'s Reload Settings re-reads the config with the same profile selection.
     let profile = cli.profile.clone();
 
@@ -730,7 +730,7 @@ fn main() -> Result<()> {
                     ctx.display.overlay
                 };
                 #[cfg(target_os = "macos")]
-                sindenrs::screens::prefer(ctx.cfg.global.screen.as_deref());
+                sindenrs::screens::prefer(ctx.cfg.screen());
                 run_all(
                     &ctx,
                     overlay_on,

@@ -1,5 +1,7 @@
 # Roadmap: a friendly Mac app for the Sinden Lightgun
 
+Where things stand today: [STATUS.md](STATUS.md).
+
 Goal: plug in the gun, open the app, play. Works with native Mac games, emulators and anything
 else that aims with the mouse. Installed from a DMG. No Terminal, no text files.
 
@@ -24,7 +26,8 @@ A normal Mac window as well as the menu bar item (menu bar > Settings…, or ope
 - [x] Confirm on the real gun that each button lights its own row
 - [x] Recoil page only for guns that have it (Home > My gun has recoil)
 - [ ] Confirm that recoil kicks: needs a gun with a recoil unit
-- [ ] Profiles: one per game or emulator
+- [x] Games: a setup per game over the usual one, and a Play button that opens the game with it
+- [x] Games: Play plugs the right PS1 gun (GunCon or Justifier) into DuckStation
 - [ ] First run: walks through the camera permission, display choice and calibration
 
 Built as a SwiftUI app (`tools/macos/settings`) inside `Sindenrs.app`, on top of the Rust
@@ -32,7 +35,10 @@ engine, which keeps doing the camera, tracking and gun work. They talk over a pr
 (`src/ui.rs`). The config file stays underneath as the single source of truth.
 
 ## 3. Games and emulators
-- Flycast first (upstream has it working), then PS1 with GunCon support, then PS2
+- [x] Flycast (Dreamcast): House of the Dead 2 played on the real gun
+- [x] PS1 with the Justifier: Area 51 on DuckStation played on the real gun
+- [ ] PS1 with the GunCon: Point Blank or Time Crisis
+- [ ] PS2: ARMSX2 or PCSX2, GunCon 2 (upstream has it working)
 - One-click setup per emulator: back up its settings, then write the right ones
 - Native Mac games that aim with the mouse
 - Two guns: macOS merges mice into one cursor, so this needs per-emulator work. Later.

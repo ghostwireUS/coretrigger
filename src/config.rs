@@ -89,6 +89,37 @@ pub struct Config {
     /// Per-gun overrides keyed by the gun's unique id (as `sindenrs list` prints it). Any
     /// subset of the `[gun]` keys; merged over `[gun]` when that gun is attached.
     pub guns: BTreeMap<String, toml::Table>,
+    /// A setup per game, selected with `global.game`: what differs from the rest of the file
+    /// while that game is played.
+    pub games: BTreeMap<String, Game>,
+}
+
+/// The PlayStation's two light guns.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ConsoleGun {
+    Guncon,
+    Justifier,
+}
+
+/// One game's setup, and how the settings window opens the game.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Game {
+    /// What the settings window calls it.
+    pub name: String,
+    /// The app that plays it: a bundle identifier, or the path of an app.
+    pub app: String,
+    /// The game's own file, for an emulator.
+    pub file: Option<String>,
+    /// The light gun a PlayStation game takes, where the settings window would guess wrong.
+    pub console_gun: Option<ConsoleGun>,
+    /// The display to play on, in place of `global.screen`.
+    pub screen: Option<String>,
+    /// Laid over `[display]` and the display profile.
+    pub display: DisplayOverrides,
+    /// Any subset of the `[gun]` keys, laid over every gun's settings.
+    pub gun: toml::Table,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -115,6 +146,8 @@ pub struct Global {
     /// other one, or a display's name as the menu's Play On list shows it. The primary display
     /// when unset or not attached.
     pub screen: Option<String>,
+    /// The game being played: a key of `[games]`. The usual settings when unset or not there.
+    pub game: Option<String>,
     /// Gunshot and shatter sounds during calibration.
     pub sounds: bool,
 }
@@ -143,6 +176,7 @@ impl Default for Global {
             lens_k1: -0.178,
             cursor: CursorDriver::Driver,
             screen: None,
+            game: None,
             sounds: true,
         }
     }
@@ -726,7 +760,31 @@ impl Config {
                 ConfigError::Invalid(format!("{}: [guns.\"{id}\"]: {e}", path.display()))
             })?;
         }
+        cfg.check_games()
+            .map_err(|e| ConfigError::Invalid(format!("{}: {e}", path.display())))?;
         Ok(cfg)
+    }
+
+    /// Every game's gun settings are raw TOML until merged, so check them all, not only the one
+    /// in use.
+    fn check_games(&self) -> Result<()> {
+        for (id, game) in &self.games {
+            self.merged_gun(None, Some(game))
+                .map_err(|e| ConfigError::Invalid(format!("[games.\"{id}\".gun]: {e}")))?;
+        }
+        Ok(())
+    }
+
+    /// The setup of the game being played, if one is selected.
+    pub fn game(&self) -> Option<&Game> {
+        self.games.get(self.global.game.as_deref()?)
+    }
+
+    /// The display to play on: the game's, else `global.screen`.
+    pub fn screen(&self) -> Option<&str> {
+        self.game()
+            .and_then(|g| g.screen.as_deref())
+            .or(self.global.screen.as_deref())
     }
 
     /// Load `path` if it exists, otherwise defaults.
@@ -760,25 +818,37 @@ impl Config {
         toml::to_string_pretty(&me).unwrap_or_default()
     }
 
-    /// The effective display settings: the profile named, else `global.profile`, else `[display]`.
+    /// The effective display settings: the profile named, else `global.profile`, else
+    /// `[display]`, with the game's own laid over them.
     pub fn display_for(&self, profile: Option<&str>) -> Result<Display> {
-        match profile.or(self.global.profile.as_deref()) {
+        let base = match profile.or(self.global.profile.as_deref()) {
             None => Ok(self.display.clone()),
             Some(name) => self
                 .profiles
                 .get(name)
                 .map(|o| self.display.with_overrides(o))
                 .ok_or_else(|| ConfigError::Invalid(format!("no display profile named {name:?}"))),
-        }
+        }?;
+        Ok(match self.game() {
+            Some(g) => base.with_overrides(&g.display),
+            None => base,
+        })
     }
 
-    /// The settings for one gun: `[gun]` with that gun's `[guns.<id>]` table merged over it.
-    /// A gun with no id, or no table, gets `[gun]`; the name defaults to the id.
+    /// The settings for one gun: `[gun]` with that gun's `[guns.<id>]` table merged over it,
+    /// then the game's. A gun with no id, or no table, gets `[gun]`; the name defaults to the id.
     pub fn gun_for(&self, id: Option<&str>) -> Result<GunConfig> {
+        self.merged_gun(id, self.game())
+    }
+
+    fn merged_gun(&self, id: Option<&str>, game: Option<&Game>) -> Result<GunConfig> {
         let mut base =
             toml::Table::try_from(&self.gun).map_err(|e| ConfigError::Invalid(e.to_string()))?;
         if let Some(over) = id.and_then(|i| self.guns.get(i)) {
             merge_tables(&mut base, over);
+        }
+        if let Some(game) = game {
+            merge_tables(&mut base, &game.gun);
         }
         let mut gc: GunConfig = base
             .try_into()
@@ -808,19 +878,20 @@ fn merge_tables(base: &mut toml::Table, over: &toml::Table) {
     }
 }
 
-/// One setting to save: where it is in the file, and its new value.
+/// One setting to save: where it is in the file, and its new value; without one, it is removed
+/// (a whole section, if that is what the path names).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Change {
     pub path: Vec<String>,
-    pub value: toml::Value,
+    pub value: Option<toml::Value>,
 }
 
 impl Change {
     pub fn new(path: &[&str], value: impl Into<toml::Value>) -> Self {
         Self {
             path: path.iter().map(|&s| s.to_owned()).collect(),
-            value: value.into(),
+            value: Some(value.into()),
         }
     }
 }
@@ -832,6 +903,16 @@ fn with_values(text: &str, changes: &[Change]) -> anyhow::Result<String> {
     for change in changes {
         let (key, parents) = change.path.split_last().context("a setting needs a name")?;
         let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+        let Some(new) = &change.value else {
+            // Nothing is made on the way to something that is not there.
+            let holder = parents.iter().try_fold(table, |t, name| {
+                t.get_mut(name).and_then(toml_edit::Item::as_table_like_mut)
+            });
+            if let Some(t) = holder {
+                t.remove(key);
+            }
+            continue;
+        };
         for name in parents {
             table = table
                 .entry(name)
@@ -844,7 +925,7 @@ fn with_values(text: &str, changes: &[Change]) -> anyhow::Result<String> {
                 .as_table_like_mut()
                 .with_context(|| format!("{name} is not a section"))?;
         }
-        let mut value: toml_edit::Value = change.value.to_string().parse()?;
+        let mut value: toml_edit::Value = new.to_string().parse()?;
         // A note beside a setting is about the setting; beside a measurement, the old number.
         if let Some(old) = table.get(key).and_then(toml_edit::Item::as_value) {
             if key != "calibration" {
@@ -859,12 +940,19 @@ fn with_values(text: &str, changes: &[Change]) -> anyhow::Result<String> {
     for id in cfg.guns.keys() {
         cfg.gun_for(Some(id))?;
     }
+    cfg.check_games()?;
     Ok(out)
 }
 
-/// Save the display to play on into the configuration file, creating it if need be.
+/// Save the display to play on into the configuration file, creating it if need be: for the
+/// game being played, if there is one, as everywhere in the settings window.
 pub fn save_screen(path: &std::path::Path, screen: &str) -> anyhow::Result<()> {
-    save_values(path, &[Change::new(&["global", "screen"], screen)])
+    let cfg = Config::load_or_default(path)?;
+    let change = match (cfg.game(), &cfg.global.game) {
+        (Some(_), Some(id)) => Change::new(&["games", id, "screen"], screen),
+        _ => Change::new(&["global", "screen"], screen),
+    };
+    save_values(path, &[change])
 }
 
 /// Make `changes` in the configuration file, creating it if need be.
@@ -903,12 +991,15 @@ pub fn example_header() -> &'static str {
      # them all with their defaults, and `sindenrs config show` prints what is in effect.\n\
      #\n\
      # [global]    log, profile, auto_recover, recoil_gap_ms, lens_k1, cursor (macOS: driver|gun),\n\
-     #             screen (macOS: \"built-in\", \"external\" or a display's name), sounds\n\
+     #             screen (macOS: \"built-in\", \"external\" or a display's name), sounds,\n\
+     #             game (which of [games] is being played)\n\
      # [display]   camera and tracking tuning for the screen in front of you: threshold,\n\
      #             exposure, contrast, border_thickness, aspect, overlay, offset/ratio trims\n\
      # [profiles.<name>]  any subset of [display]; pick one with --profile or global.profile\n\
      # [gun]       what every gun gets: buttons, recoil, joystick, offscreen_reload\n\
      # [guns.\"<id>\"]  per-gun overrides (any [gun] key), keyed by the id `sindenrs list` prints\n\
+     # [games.<id>]  a setup per game: name, app, file, console_gun, screen, and any [display] and [gun] keys\n\
+     #             under display and gun; the settings window makes these\n\
      #\n\
      # Button actions: none, mouse_left|middle|right, pause, turbo, turbo_reload, border_toggle,\n\
      #   key:<char>, key:return|escape|tab|space|up|down|left|right|f1..f12, joy:<1-20>.\n\n"
@@ -935,6 +1026,45 @@ mod tests {
         assert_eq!(g.buttons.up.onscreen, Action::new("key:w"));
         assert_eq!(g.buttons.up.offscreen, Action::new("key:up"), "the rest keeps its default");
         assert_eq!(c.gun_for(Some("2")).expect("gun").name, "q");
+    }
+
+    #[test]
+    fn a_game_lays_its_settings_over_the_usual_ones() {
+        let text = r#"
+[global]
+screen = "built-in"
+[display]
+border_thickness = 1.0
+[guns."1"]
+calibration = [1.0, 2.0]
+buttons.pump.onscreen = "key:r"
+[games.area]
+name = "Area 51"
+app = "x"
+screen = "LG"
+display.hover_smoothing = 0.7
+gun.buttons.pump.onscreen = "key:z"
+"#;
+        let usual: Config = toml::from_str(text).expect("parse");
+        assert_eq!((usual.screen(), usual.game()), (Some("built-in"), None));
+        let on = with_values(text, &[Change::new(&["global", "game"], "area")]).expect("select");
+        let c: Config = toml::from_str(&on).expect("parse");
+        assert_eq!(c.screen(), Some("LG"));
+        let d = c.display_for(None).expect("display");
+        assert_eq!((d.hover_smoothing, d.border_thickness), (0.7, 1.0));
+        let g = c.gun_for(Some("1")).expect("gun");
+        assert_eq!(g.buttons.pump.onscreen, Action::new("key:z"));
+        assert_eq!(g.calibration, Some([1.0, 2.0]), "calibration is the gun's, not the game's");
+        // Removing the game falls back to the usual settings, still selected or not.
+        let gone = Change { path: vec!["games".into(), "area".into()], value: None };
+        let c: Config = toml::from_str(&with_values(&on, &[gone]).expect("remove")).expect("parse");
+        assert_eq!((c.screen(), c.game(), c.games.len()), (Some("built-in"), None, 0));
+        assert_eq!(c.gun_for(Some("1")).expect("gun").buttons.pump.onscreen, Action::new("key:r"));
+        // Not there to begin with: nothing to do, nothing made.
+        let none = Change { path: vec!["a".into(), "b".into()], value: None };
+        assert_eq!(with_values("# x\n", &[none]).expect("no-op"), "# x\n");
+        let bad = Change::new(&["games", "area", "gun", "buttons", "up", "onscreen"], "bogus");
+        assert!(with_values(text, &[bad]).is_err(), "checked though not selected");
     }
 
     #[test]

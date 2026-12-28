@@ -117,5 +117,86 @@ reloads.
 6. **Click Done, then restart the game**: the Dreamcast only detects a light gun at boot.
 7. Leave Flycast's crosshair off (colour 0) and use Sindenrs' **⌃⌥C** reticle if you want one.
 
+Play on the Games page plugs the light gun into Port A by itself, if Flycast is closed.
+
+### Dreamcast light gun games
+
+| Game | Notes |
+|------|-------|
+| Confidential Mission | Checked in Flycast by the upstream author, who does not say which version |
+| The House of the Dead 2 | US version played in Flycast on the owner's gun |
+| Virtua Cop 2 | On its own in Japan; in North America on Sega Smash Pack Volume 1, where sources disagree on whether the gun works |
+| Death Crimson 2, Death Crimson OX | Not tried |
+
+From the owner's list. On a real console the US versions of the first two refuse Sega's own gun;
+the US House of the Dead 2 takes Flycast's.
+
 In `~/Library/Application Support/Flycast/emu.cfg` the result is `device1 = 7` (light gun) in
 `[input]`.
+
+## DuckStation (PS1): GunCon and Justifier
+
+Played with **Area 51** (Justifier) on 2026-12-28: works well. The GunCon table is from
+DuckStation's own source and has not been tried yet.
+
+macOS blocks the first start, because DuckStation is not signed through Apple: System Settings >
+Privacy & Security > Open Anyway.
+
+Why DuckStation: official builds for Apple silicon (macOS 13.3 or later), and its GunCon follows
+the mouse pointer, as in ARMSX2. ares has no PS1 light gun. OpenEmu's PS1 core knows the GunCon but
+offers no way to set up its buttons.
+
+Needed, and not included with the emulator:
+- a PS1 BIOS image, copied from your own console, in
+  `~/Library/Application Support/DuckStation/bios`
+- a game that supports the GunCon (Point Blank and Time Crisis do), copied from your own disc.
+  Games made for Konami's Justifier need that controller type instead: **Area 51** is one, and
+  does not know the GunCon. DuckStation's game list (`gamedb.yaml`) says which a game takes.
+
+1. Start sindenrs first.
+2. **Settings → Controllers → Port 1**, type **GunCon**, then bind:
+
+   | GunCon | Binding | Sinden control |
+   |--------|---------|----------------|
+   | Pointer/Aiming | Pointer-0 | aim |
+   | Trigger | Pointer-0 Left Button | trigger |
+   | Shoot Offscreen | Pointer-0 Right Button | pump |
+   | A | Keyboard 1 | rear left |
+   | B | Keyboard 5 | rear right |
+
+   The GunCon has no Start button: games use A and B.
+
+   For a **Justifier** game, type **Justifier** instead, with Start and Back in place of A and B:
+
+   | Justifier | Binding | Sinden control |
+   |-----------|---------|----------------|
+   | Pointer/Aiming | Pointer-0 | aim |
+   | Trigger | Pointer-0 Left Button | trigger |
+   | Shoot Offscreen | Pointer-0 Right Button | pump |
+   | Start | Keyboard 1 | rear left |
+   | Back | Keyboard 5 | rear right |
+3. Play full screen, keeping the picture's own 4:3 shape. The border stays around the whole
+   display.
+4. Calibrate in the game too, if it asks: PS1 gun games often start with that.
+
+### Which gun a PS1 game takes
+
+Play on the Games page sets this by itself, from the game's name; the "…" menu there overrides it.
+It writes `[Pad1]` in DuckStation's `settings.ini` while DuckStation is closed, keeps bindings
+changed by hand, and leaves the original beside it as `settings.ini.before-sindenrs`. A game
+opened from DuckStation itself gets whichever gun was set last.
+
+| Gun | Games |
+|-----|-------|
+| Justifier only | Area 51, Crypt Killer, Die Hard Trilogy, Lethal Enforcers 1 & 2, Project Horned Owl, Revolution X |
+| Either (Play uses the GunCon) | Die Hard Trilogy 2, Elemental Gearbolt, Judge Dredd, Maximum Force |
+| GunCon only | Ghoul Panic, Gunfighter, Moorhuhn 2 and X, Point Blank 1-3, Rescue Shot, Resident Evil: Survivor, Time Crisis, Time Crisis: Project Titan |
+
+From the owner's list, checked against DuckStation's database on 2026-12-28. They differ on
+Revolution X: the database says GunCon, but the game came out in 1996, before the GunCon.
+
+**Time Crisis** (not played yet): hold A or B to step out of cover, let go to hide and reload. Its
+setup on the Games page has both front buttons on key `1` (A), so either thumb can hold it.
+
+To check: aim at the centre and all four corners, a shot off the screen (reload), the two buttons, and
+whether the Mac arrow stays hidden.

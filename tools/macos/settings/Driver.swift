@@ -49,7 +49,8 @@ enum Driver {
 
 struct Change {
     let path: [String]
-    let value: Any
+    /// nil takes the setting out, so what lies under it counts again.
+    let value: Any?
 
     private static func quote(_ s: String) -> String {
         var out = "\""
@@ -65,6 +66,8 @@ struct Change {
     }
 
     var toml: String {
+        let head = "[[change]]\npath = [" + path.map(Self.quote).joined(separator: ", ") + "]\n"
+        guard let value else { return head }
         let v: String
         switch value {
         case let b as Bool: v = b ? "true" : "false"
@@ -72,7 +75,7 @@ struct Change {
         case let d as Double: v = String(d)
         default: v = Self.quote("\(value)")
         }
-        return "[[change]]\npath = [" + path.map(Self.quote).joined(separator: ", ") + "]\nvalue = \(v)\n"
+        return head + "value = \(v)\n"
     }
 }
 
@@ -108,10 +111,12 @@ func at(_ d: Dict, _ path: [String]) -> Any? {
     path.dropLast().reduce(d as Dict?) { $0?[$1] as? Dict }?[path.last ?? ""]
 }
 
-private func set(_ d: inout Dict, _ path: ArraySlice<String>, _ value: Any) {
+private func set(_ d: inout Dict, _ path: ArraySlice<String>, _ value: Any?) {
     guard let first = path.first else { return }
     if path.count == 1 {
         d[first] = value
+    } else if value == nil && d[first] == nil {
+        return
     } else {
         var inner = d[first] as? Dict ?? [:]
         set(&inner, path.dropFirst(), value)
@@ -141,6 +146,8 @@ final class Model: ObservableObject {
     @Published var seen: [String: Double] = [:]
     @Published var gunID: String?
     @Published var saving = false
+    @Published var gameTables: Dict = [:]
+    @Published var playNote: String?
 
     var wantsPicture = false
 
@@ -218,6 +225,7 @@ final class Model: ObservableObject {
         let settings = s["settings"] as? Dict ?? [:]
         global = settings["global"] as? Dict ?? [:]
         display = settings["display"] as? Dict ?? [:]
+        gameTables = s["games"] as? Dict ?? [:]
         let now = Date()
         let fresh = (s["guns"] as? [Dict] ?? []).map { g -> Gun in
             let id = g["id"] as? String
@@ -277,17 +285,24 @@ final class Model: ObservableObject {
         saving = true
     }
 
-    func saveGlobal(_ key: String, _ value: Any) { save([Change(path: ["global", key], value: value)]) }
+    /// With a game in use, what is changed is the game's (see Games.swift).
+    func saveScreen(_ screen: String) {
+        save([Change(path: (game.map { ["games", $0.id] } ?? ["global"]) + ["screen"], value: screen)])
+    }
 
     /// Into the display profile in use, if there is one: it would hide the plain setting.
     func saveDisplay(_ key: String, _ value: Any) {
-        let base = (global["profile"] as? String).map { ["profiles", $0] } ?? ["display"]
+        let base = game.map { ["games", $0.id, "display"] } ?? (global["profile"] as? String).map { ["profiles", $0] } ?? ["display"]
         save([Change(path: base + [key], value: value)])
     }
 
     func saveGun(_ values: [([String], Any)]) {
         guard let g = gun, g.known else { return }
-        save(values.map { Change(path: ["guns", g.id] + $0.0, value: $0.1) })
+        save(values.map { path, value in
+            // Whether the gun has recoil is a fact about the gun, whatever is played.
+            let base = path == ["has_recoil"] ? nil : game.map { ["games", $0.id, "gun"] }
+            return Change(path: (base ?? ["guns", g.id]) + path, value: value)
+        })
     }
 
     private func apply(_ c: Change) {
@@ -295,6 +310,17 @@ final class Model: ObservableObject {
         case "global": set(&global, c.path.dropFirst(), c.value)
         case "display": set(&display, c.path.dropFirst(), c.value)
         case "profiles": set(&display, c.path.dropFirst(2), c.value)
+        case "games":
+            set(&gameTables, c.path.dropFirst(), c.value)
+            // And where it shows, if it is the game in use. What is under a setting taken out
+            // comes with the driver's next answer.
+            guard let value = c.value, c.path.count > 2, c.path[1] == game?.id else { break }
+            switch c.path[2] {
+            case "screen": global["screen"] = value
+            case "display": set(&display, c.path.dropFirst(3), value)
+            case "gun": for i in guns.indices { set(&guns[i].settings, c.path.dropFirst(3), value) }
+            default: break
+            }
         case "guns":
             if let i = guns.firstIndex(where: { $0.id == c.path[1] }) {
                 set(&guns[i].settings, c.path.dropFirst(2), c.value)
