@@ -17,7 +17,7 @@ use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOn
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSColor,
     NSCompositingOperation, NSEvent, NSFont, NSFontWeightRegular, NSImage, NSImageScaling,
-    NSImageView, NSResponder, NSScreen, NSScreenSaverWindowLevel, NSTextField, NSView, NSWindow,
+    NSImageView, NSResponder, NSScreenSaverWindowLevel, NSTextField, NSView, NSWindow,
     NSWindowStyleMask,
 };
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSTimer};
@@ -222,7 +222,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>, border_frac: f64) 
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
 
-    let screen = NSScreen::mainScreen(mtm).ok_or_else(|| anyhow!("no screen"))?;
+    let screen = crate::screens::selected(mtm)?;
     let frame = screen.frame();
     let (sw, sh) = (frame.size.width, frame.size.height);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

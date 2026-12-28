@@ -7,3 +7,4 @@ pub mod lens;
 pub mod lensfit;
 pub mod lines;
 pub mod luma;
+pub mod plain;

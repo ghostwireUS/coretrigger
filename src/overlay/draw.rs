@@ -161,11 +161,18 @@ impl Canvas<'_> {
 /// Draw the tracked border: the white frame plus the tabs that make it self-locating (one
 /// border thickness inward from the inner edge, spanning the percent range the code table
 /// gives). Returns the thickness in pixels.
-pub fn draw_border(c: &mut Canvas, w: u32, h: u32, border_frac: f64) -> i64 {
+pub fn draw_border(c: &mut Canvas, w: u32, h: u32, border_frac: f64, plain: bool) -> i64 {
     use crate::vision::code::{tabs, Side};
     let t = px(f64::from(w.min(h)) * border_frac).max(2);
     let (wi, hi) = (i64::from(w), i64::from(h));
+    if plain {
+        // A black line inside the white one keeps a bright game from running into it.
+        c.frame(0, 0, wi, hi, 2 * t, BLACK);
+    }
     c.frame(0, 0, wi, hi, t, WHITE);
+    if plain {
+        return t;
+    }
     for side in Side::ALL {
         for tab in tabs(side) {
             let len = if side.is_horizontal() { w } else { h };
@@ -194,9 +201,10 @@ pub struct Rect {
 /// The rectangles [`draw_border`] fills, for a window shape that shows only the border and
 /// lets the game underneath show through everywhere else.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub fn border_rects(w: u32, h: u32, border_frac: f64) -> Vec<Rect> {
+pub fn border_rects(w: u32, h: u32, border_frac: f64, plain: bool) -> Vec<Rect> {
     use crate::vision::code::{tabs, Side};
     let t = px(f64::from(w.min(h)) * border_frac).max(2);
+    let t = if plain { 2 * t } else { t };
     let (wi, hi) = (i64::from(w), i64::from(h));
     let r = |x: i64, y: i64, rw: i64, rh: i64| Rect {
         x: x as i32,
@@ -210,6 +218,9 @@ pub fn border_rects(w: u32, h: u32, border_frac: f64) -> Vec<Rect> {
         r(0, 0, t, hi),
         r(wi - t, 0, t, hi),
     ];
+    if plain {
+        return out;
+    }
     for side in Side::ALL {
         for tab in tabs(side) {
             let len = if side.is_horizontal() { w } else { h };
@@ -228,15 +239,24 @@ pub fn border_rects(w: u32, h: u32, border_frac: f64) -> Vec<Rect> {
 
 /// Render the whole scene into `px` (row-major `0x00RRGGBB`, `w * h` long).
 pub fn render(buf: &mut [u32], w: u32, h: u32, scene: &Scene) {
+    render_on(buf, w, h, scene, &[]);
+}
+
+/// [`render`] over a backdrop picture of the same size (black without one).
+pub fn render_on(buf: &mut [u32], w: u32, h: u32, scene: &Scene, backdrop: &[u32]) {
     let mut c = Canvas {
         px: buf,
         w: i64::from(w),
         h: i64::from(h),
     };
-    c.fill(BLACK);
+    if backdrop.len() == c.px.len() {
+        c.px.copy_from_slice(backdrop);
+    } else {
+        c.fill(BLACK);
+    }
 
     // The border the gun actually tracks. Everything else is smaller than it and inside.
-    let t = draw_border(&mut c, w, h, scene.border_frac);
+    let t = draw_border(&mut c, w, h, scene.border_frac, scene.plain);
 
     let to_px = |p: [f64; 2]| -> (i64, i64) {
         (
@@ -247,10 +267,20 @@ pub fn render(buf: &mut [u32], w: u32, h: u32, scene: &Scene) {
     let unit = i64::from(w.min(h)) / 60;
     let flashing = scene.flash_until.is_some_and(|u| Instant::now() < u);
 
+    // While targets are being shot, show neither the live aim nor past readings: the eye follows
+    // a moving marker, and people then steer it onto the target instead of using the sights,
+    // which measures nothing.
+    let measuring = !scene.targets.is_empty() && !scene.done;
+
     for (i, tgt) in scene.targets.iter().enumerate() {
         let (x, y) = to_px(*tgt);
         let measured = scene.measured.get(i).copied().flatten();
         let is_current = scene.current == Some(i);
+        // One target at a time: with the whole grid on show, people shoot all of it in their
+        // own order while only the ringed one counts.
+        if measuring && (scene.gems || !is_current) {
+            continue;
+        }
         let colour = if measured.is_some() {
             GREEN
         } else if is_current {
@@ -288,7 +318,7 @@ pub fn render(buf: &mut [u32], w: u32, h: u32, scene: &Scene) {
                 g,
             );
         }
-        if let Some(m) = measured {
+        if let Some(m) = measured.filter(|_| !measuring) {
             // Draw the error as a vector from where you aimed to what the driver read,
             // so the shape of the distortion is visible at a glance.
             let (mx, my) = to_px(m);
@@ -297,7 +327,7 @@ pub fn render(buf: &mut [u32], w: u32, h: u32, scene: &Scene) {
         }
     }
 
-    if let Some(aim) = scene.aim {
+    if let Some(aim) = scene.aim.filter(|_| !measuring) {
         let (x, y) = to_px(aim);
         let colour = match scene.quality {
             Quality::Good => CYAN,
@@ -311,7 +341,10 @@ pub fn render(buf: &mut [u32], w: u32, h: u32, scene: &Scene) {
     // A one-side solve knows nothing about the foreshortening across that side, so its
     // far corners are a guess and the outline would mislead; it is drawn only when at
     // least two edges pinned the solve.
-    if let (Some(v), true) = (scene.solve.view, scene.solve.sides.count_ones() >= 2) {
+    if let (Some(v), true) = (
+        scene.solve.view,
+        !measuring && scene.solve.sides.count_ones() >= 2,
+    ) {
         let p: Vec<(i64, i64)> = v.iter().map(|q| to_px(*q)).collect();
         let colour = if scene.solve.from_lines { GREY } else { RED };
         for i in 0..4 {

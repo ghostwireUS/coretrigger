@@ -30,5 +30,9 @@ pub mod overlay;
 pub mod preview;
 pub mod protocol;
 pub mod runtime;
+#[cfg(target_os = "macos")]
+pub mod screens;
+#[cfg(any(target_os = "macos", test))]
+pub mod sound;
 pub mod usb;
 pub mod vision;

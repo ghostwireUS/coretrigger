@@ -19,7 +19,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSImage, NSImageScaling, NSImageView, NSScreen,
+    NSBackingStoreType, NSColor, NSImage, NSImageScaling, NSImageView,
     NSScreenSaverWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSTimer};
@@ -68,7 +68,7 @@ fn image_view(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSImageView> {
 pub fn open(live: Arc<Mutex<Live>>, aim: AimMap) -> Result<Hud> {
     let mtm =
         MainThreadMarker::new().ok_or_else(|| anyhow!("the HUD must run on the main thread"))?;
-    let screen = NSScreen::mainScreen(mtm).ok_or_else(|| anyhow!("no screen"))?;
+    let screen = crate::screens::selected(mtm)?;
     let frame = screen.frame();
     let (sw, sh) = (frame.size.width, frame.size.height);
     // SAFETY: NSWindow's designated initializer with valid arguments.

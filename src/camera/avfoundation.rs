@@ -173,7 +173,12 @@ fn err(msg: impl Into<String>) -> io::Error {
 }
 
 /// Ask for, or check, the camera grant. Blocks while macOS shows its prompt.
-fn ensure_access() -> io::Result<()> {
+/// Ask for the camera if macOS has not been asked yet, and wait for the answer. Call it before
+/// covering the screen, or the prompt opens behind the cover.
+///
+/// # Errors
+/// When access is denied.
+pub fn ensure_access() -> io::Result<()> {
     // SAFETY: a framework constant.
     let video = unsafe { AVMediaTypeVideo }.ok_or_else(|| err("AVMediaTypeVideo missing"))?;
     // SAFETY: a valid media type.

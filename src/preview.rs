@@ -210,7 +210,7 @@ pub fn page(w: u32, h: u32, border_frac: f64) -> Image {
         w: i64::from(w),
         h: i64::from(h),
     };
-    draw_border(&mut c, w, h, border_frac);
+    draw_border(&mut c, w, h, border_frac, false);
     let red = rgb(dim(255, 0.38), dim(60, 0.38), dim(60, 0.38));
     let r = px(f64::from(w.min(h)) * 0.03);
     for [tx, ty] in TARGETS {
