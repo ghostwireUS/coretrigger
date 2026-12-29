@@ -212,6 +212,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "coretrigger"
+version = "0.2.0-beta.1"
+dependencies = [
+ "anyhow",
+ "block2",
+ "clap",
+ "core-foundation",
+ "core-foundation-sys",
+ "core-graphics",
+ "ctrlc",
+ "dispatch2",
+ "io-kit-sys",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-av-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation",
+ "serde",
+ "serialport",
+ "sha2",
+ "smithay-client-toolkit",
+ "thiserror 2.0.20",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
+ "x11rb",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -919,40 +953,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
-name = "coretrigger"
-version = "0.2.0-beta.1"
-dependencies = [
- "anyhow",
- "block2",
- "clap",
- "core-foundation",
- "core-foundation-sys",
- "core-graphics",
- "ctrlc",
- "dispatch2",
- "io-kit-sys",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-av-foundation",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation",
- "serde",
- "serialport",
- "sha2",
- "smithay-client-toolkit",
- "thiserror 2.0.20",
- "toml",
- "toml_edit",
- "tracing",
- "tracing-subscriber",
- "wayland-client",
- "x11rb",
- "zune-jpeg",
-]
-
-[[package]]
 name = "smallvec"
 version = "1.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1155,9 +1155,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "matchers",
  "nu-ansi-term",
