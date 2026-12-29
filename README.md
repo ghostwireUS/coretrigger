@@ -124,3 +124,8 @@ What we added:
 CoreTrigger is unofficial. It is not made, endorsed or supported by Sinden Technology or Apple. Sinden
 Lightgun is a trademark of its owner, named here to say what this works with. Please do not ask them for
 help with this app.
+
+---
+
+**Made by GhostWire.** Retro gaming guides, gear and free browser games at [ghostwire.us](https://ghostwire.us/).
+The site earns a commission on some links.
