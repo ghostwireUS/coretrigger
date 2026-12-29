@@ -25,6 +25,7 @@ repository, with each author's name on their own work.
 | **Calibration** | Nine targets, one shot each | Nine targets in a shooting gallery, three shots each; strays are left out |
 | **Where calibration is kept** | In the gun | On your Mac |
 | **Several displays** | The main one only | Choose one, in the window or the menu bar |
+| **Delay** | Not compared | About 4 ms less than our own first version |
 | **Setups for each game** | No | Yes, with a Play button |
 | **Permissions** | Camera, and Accessibility by default | Camera only |
 
@@ -63,11 +64,32 @@ we changed after that.
 |---|---|---|
 | Border lost, in 167 pictures from one day's calibrations | 25 | 1, not aimed at the screen |
 | Calibration on a MacBook with a window reflected in it | Stopped at 6 of 9 targets | 9 of 9 |
-| Time to work out the aim from a picture | 5.4–6.9 ms | 1.6–3.0 ms |
 
-It looks for thin straight lines rather than one bright shape, and follows the border from one picture to
-the next instead of searching all of it each time. The whole story is in
-[macbook-tracking.md](macbook-tracking.md). We have not compared it with the patterned border's tracking.
+It looks for thin straight lines rather than one bright shape, and goes by what most of each side agrees
+on. The whole story is in [macbook-tracking.md](macbook-tracking.md).
+
+### About 4 ms less delay
+
+Every picture from the gun's camera has to be turned into an aim before the pointer can move. That now
+takes **about a third of the time**, which takes **about 4 ms** off the delay of every aim, 60 times a second.
+
+| Measured live on a MacBook Air (M2) | Before | Now |
+|---|---|---|
+| Working out the aim from a picture | 5.4–6.9 ms | **1.6–3.0 ms** |
+| Age of the picture when it reaches us (the camera and macOS) | 28 ms | 28 ms |
+| **Together, about** | **34 ms** | **30 ms** |
+| Processor use of the settings window while open | 21% of a core | 1–6% of a core |
+
+- **Why it was slow:** macOS runs an app that is not in front at low speed, and during a game CoreTrigger
+  is never in front. Searching every whole picture took too long there.
+- **What we did:** it follows the border from where it just was, and searches the whole picture only when it
+  has to, or twice a second to be safe.
+- **It is as accurate as before:** in 1,676 tries it never lost the border, and was never more than 0.4 of a
+  camera pixel from what a full search finds.
+
+"Before" is our own first version of the thin border's tracking, not sindenrs-macos: we have not timed the
+two side by side. The table leaves out the delay of the gun, the game and the screen, which we have not
+measured.
 
 ### Calibration you want to do
 

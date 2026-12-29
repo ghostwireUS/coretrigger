@@ -8,6 +8,7 @@ The first public beta of CoreTrigger, for Apple silicon Macs. Since
 
 - A settings window: Home, Games, Display, Aim, Buttons and Recoil
 - A thin plain border, and tracking for it that copes with reflections and a small screen
+- About 4 ms less delay than our first thin-border tracking: 1.6-3.0 ms a picture, was 5.4-6.9 ms
 - Calibration as a shooting gallery, which leaves out stray shots and does not save a bad result
 - Choose which display to play on
 - A setup for each game, and Play, which plugs the right light gun into DuckStation or Flycast

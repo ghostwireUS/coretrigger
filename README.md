@@ -109,6 +109,7 @@ What we added:
 - **An installer**, and settings that work the first time you open it
 - **A settings window** in place of a text file and Terminal commands
 - **A thin plain border**, with tracking built to cope with reflections
+- **About 4 ms less delay** than our first version: each picture is processed in about a third of the time
 - **Calibration as a shooting gallery**
 - **Setups for each game**, with Play for DuckStation and Flycast
 - **A choice of display**, and support for the SindenCamA camera
