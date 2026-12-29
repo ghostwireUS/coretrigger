@@ -39,7 +39,8 @@ engine, which keeps doing the camera, tracking and gun work. They talk over a pr
 - [x] Flycast (Dreamcast): House of the Dead 2 played on the real gun
 - [x] PS1 with the Justifier: Area 51 on DuckStation played on the real gun
 - [x] PS1 with the GunCon: Time Crisis on DuckStation played on the real gun
-- [ ] PS2: ARMSX2 or PCSX2, GunCon 2 (upstream has it working)
+- [x] PS2: GunCon 2, tested
+- [ ] Play sets up the PS2 emulator too
 - One-click setup per emulator: back up its settings, then write the right ones
 - Native Mac games that aim with the mouse
 - Two guns: macOS merges mice into one cursor, so this needs per-emulator work. Later.
