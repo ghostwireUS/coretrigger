@@ -212,6 +212,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "coretrigger"
+version = "0.2.0-beta.1"
+dependencies = [
+ "anyhow",
+ "block2",
+ "clap",
+ "core-foundation",
+ "core-foundation-sys",
+ "core-graphics",
+ "ctrlc",
+ "dispatch2",
+ "io-kit-sys",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-av-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation",
+ "serde",
+ "serialport",
+ "sha2",
+ "smithay-client-toolkit",
+ "thiserror 2.0.20",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
+ "x11rb",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -389,9 +423,9 @@ checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
 
 [[package]]
 name = "libc"
-version = "0.2.189"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "linux-raw-sys"
@@ -917,40 +951,6 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-
-[[package]]
-name = "coretrigger"
-version = "0.2.0-beta.1"
-dependencies = [
- "anyhow",
- "block2",
- "clap",
- "core-foundation",
- "core-foundation-sys",
- "core-graphics",
- "ctrlc",
- "dispatch2",
- "io-kit-sys",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-av-foundation",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation",
- "serde",
- "serialport",
- "sha2",
- "smithay-client-toolkit",
- "thiserror 2.0.20",
- "toml",
- "toml_edit",
- "tracing",
- "tracing-subscriber",
- "wayland-client",
- "x11rb",
- "zune-jpeg",
-]
 
 [[package]]
 name = "smallvec"
