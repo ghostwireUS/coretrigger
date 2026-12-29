@@ -14,10 +14,10 @@ with the mouse. No Terminal, no text files. Installed from a DMG.
 ## Where the code came from
 
 1. `sindenrs` by Chaz Schlarp: the original Linux driver, in Rust. MIT licence.
-2. `sindenrs-macos` by Tom Britton: the port to Apple silicon Macs (camera, border, pointer, menu
+2. `sindenrs-macos`, started by TheBrinkOfTomorrow and continued by Tom Britton: the port to Apple silicon Macs (camera, border, pointer, menu
    bar item).
 3. This copy, branch `mac-prototype`, starting from Tom's `933d687`. Called Sindenrs until
-   2026-12-29, now CoreTrigger.
+   2026-12-29, now CoreTrigger. What it changes is in [what-we-changed.md](what-we-changed.md).
 
 ## How it works
 

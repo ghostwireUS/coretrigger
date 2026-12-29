@@ -18,6 +18,7 @@ macOS blocks it the first time: <a href="docs/install.md#3-open-it-the-first-tim
 <a href="docs/install.md">Install guide</a> ·
 <a href="docs/user-guide.md">User guide</a> ·
 <a href="docs/troubleshooting.md">Troubleshooting</a> ·
+<a href="docs/what-we-changed.md">What we changed</a> ·
 <a href="https://github.com/ghostwireUS/coretrigger/releases">All versions</a>
 </p>
 
@@ -84,6 +85,7 @@ tracking works and what it measures is in [macbook-tracking.md](docs/macbook-tra
 
 | | |
 |---|---|
+| [What we changed](docs/what-we-changed.md) | Every change from the projects this is built on, and why |
 | [Install](docs/install.md) | Step by step, updating, and removing it |
 | [User guide](docs/user-guide.md) | Every page of the settings, shortcuts, playing well |
 | [Games and emulators](docs/macos-emulators.md) | DuckStation, Flycast and ARMSX2, and which gun each game takes |
@@ -92,16 +94,26 @@ tracking works and what it measures is in [macbook-tracking.md](docs/macbook-tra
 | [Command line and Linux](docs/linux.md) | Commands, the settings file, firmware |
 | [Status](docs/STATUS.md) · [Roadmap](docs/roadmap.md) · [Changes](CHANGELOG.md) | What is checked, what is next, what is new |
 
-## Thanks
+## What we changed, and thanks
 
 CoreTrigger stands on two open-source projects:
 
 - [sindenrs](https://github.com/schlarpc/sindenrs) by **Chaz Schlarp**: the original driver, written from
   scratch for Linux
-- [sindenrs-macos](https://github.com/TheTomBritton/sindenrs-macos) by **Tom Britton**: the port to Apple
-  silicon Macs
+- [sindenrs-macos](https://github.com/TheTomBritton/sindenrs-macos) started by
+  [**TheBrinkOfTomorrow**](https://github.com/TheBrinkOfTomorrow/sindenrs-macos) and continued by
+  **Tom Britton**: the port to Apple silicon Macs
 
-This version adds the settings window, thin border, calibration gallery, game setups and installer.
+What we added:
+
+- **An installer**, and settings that work the first time you open it
+- **A settings window** in place of a text file and Terminal commands
+- **A thin plain border**, with tracking built to cope with reflections
+- **Calibration as a shooting gallery**
+- **Setups for each game**, with Play for DuckStation and Flycast
+- **A choice of display**, and support for the SindenCamA camera
+
+**[Everything we changed, and why](docs/what-we-changed.md)**
 
 ## Licence
 

@@ -3,7 +3,8 @@
 ## 0.2.0-beta.1
 
 The first public beta of CoreTrigger, for Apple silicon Macs. Since
-[sindenrs-macos](https://github.com/TheTomBritton/sindenrs-macos), which it builds on:
+[sindenrs-macos](https://github.com/TheTomBritton/sindenrs-macos), which it builds on
+([in detail](docs/what-we-changed.md)):
 
 - A settings window: Home, Games, Display, Aim, Buttons and Recoil
 - A thin plain border, and tracking for it that copes with reflections and a small screen
