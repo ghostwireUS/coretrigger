@@ -3,7 +3,7 @@
 #
 # Camera access (TCC) is granted per app, and an app that does not declare
 # NSCameraUsageDescription is refused without a prompt. A bare binary inherits the permission of
-# whatever app launched it (Claude, an IDE), so give it a bundle of its own and `open` it.
+# whatever app launched it (an IDE, say), so give it a bundle of its own and `open` it.
 # Output goes to $OUT (default: a temp dir).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

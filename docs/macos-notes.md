@@ -56,7 +56,7 @@ SMSC hub 0424:2512                    location 0x08340000
 
 Camera access is granted per app, and macOS refuses it *without a prompt* to an app whose
 Info.plist has no `NSCameraUsageDescription`. A bare binary is judged as the app that launched
-it: from Terminal.app it prompts normally, but from the Claude desktop app (no usage
+it: from Terminal.app it prompts normally, but from an app without one (no usage
 description; it never shows up under Privacy & Security → Camera, and that pane has no + button
 on macOS 27) it is silently denied.
 
@@ -146,7 +146,7 @@ Timestamps are the sample's presentation time on the host clock, compared with h
   timestamp origin. Open question: measure end to end (screen flash to detection) on both.
 - The camera keeps UVC settings across sessions: frames still came out at the exposure set by
   `uvcctl` earlier.
-- Running from the Claude session needs the bundle (`run-bundled.sh`); arguments must be
+- Running from an IDE session needs the bundle (`run-bundled.sh`); arguments must be
   absolute paths, since LaunchServices starts the app in `/`.
 
 ## 2026-09-24 — Phase 1: camera controls (`src/camera/uvc.rs`, `src/camera/uvc/iokit.rs`)

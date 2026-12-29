@@ -43,8 +43,8 @@ other people; that needs a paid Apple Developer account and notarisation.
 - **`src/vision/`**: the tracking. `ridge.rs` and `plain.rs` for the thin border, `acquire.rs` for the
   patterned one. See [macbook-tracking.md](macbook-tracking.md)
 
-[CLAUDE.md](../CLAUDE.md) has a longer map of the source, [macos-notes.md](macos-notes.md) the measurements from
-the Mac port, and [STATUS.md](STATUS.md) what has and has not been checked.
+[macos-notes.md](macos-notes.md) has the measurements from the Mac port, and [STATUS.md](STATUS.md) what has
+and has not been checked.
 
 ## Helping
 

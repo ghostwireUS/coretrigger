@@ -49,10 +49,14 @@ the picture is upside down, choose the other way, then calibrate.
 
 **Calibration** teaches it the small angle between your gun's camera and its barrel.
 
+![Calibration: aim at the dot in the crystal and shoot](images/calibration.png)
+
 1. Sit or stand where you play.
 2. Click **Start Calibration**.
 3. Aim through the sights at the middle of the target and shoot. Three shots each, nine targets.
 4. It shows your average miss before, and what to expect now.
+
+![A crystal shatters when you hit it, and the next one appears](images/gallery.png)
 
 About 1% of the screen is good. If the shots do not agree with each other, nothing is changed: try again,
 holding steady. Calibrate again if you change screens or sit much nearer or further away.

@@ -193,7 +193,7 @@ bootloader and needs only the serial port.
 
 ## Development
 
-Nix flake with a pinned toolchain; `CLAUDE.md` has the command list. [notes.md](notes.md)
+Nix flake with a pinned toolchain; [building.md](building.md) has the commands for a Mac. [notes.md](notes.md)
 holds the measurements and decisions from the hardware sessions.
 
 ```shell

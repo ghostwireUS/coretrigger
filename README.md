@@ -24,7 +24,13 @@ macOS blocks it the first time: <a href="docs/install.md#3-open-it-the-first-tim
 > **This is a beta.** It has been tested with **PlayStation, Dreamcast and PlayStation 2** games, on the one
 > Mac and gun it was made with. Please [report what happens on yours](https://github.com/ghostwireUS/coretrigger/issues), good or bad.
 
-![The Display page: choose the screen to play on, and how the border looks](docs/images/display.png)
+![The shooting gallery: a crystal shatters as the gun moves to the next one](docs/images/gallery.png)
+
+<p align="center"><b>Calibrating is a shooting gallery.</b> Hit nine crystals and your aim is set.</p>
+
+| Line up a shot | Choose your screen |
+|---|---|
+| ![Aiming at a crystal during calibration](docs/images/calibration.png) | ![The Display page of the settings](docs/images/display.png) |
 
 ## What it does
 
