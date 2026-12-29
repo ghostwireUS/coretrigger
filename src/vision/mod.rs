@@ -8,3 +8,4 @@ pub mod lensfit;
 pub mod lines;
 pub mod luma;
 pub mod plain;
+pub mod ridge;

@@ -272,6 +272,7 @@ fn gun(entry: &GunEntry, config: &Config, live: &Mutex<Live>) -> Value {
     let ms = |d: Duration| Value::from((d.as_secs_f64() * 1e5).round() / 100.0);
     g.insert("age_ms".into(), ms(status.age_mean));
     g.insert("proc_ms".into(), ms(status.proc_mean));
+    g.insert("write_ms".into(), ms(status.write_mean));
     let aim = live.lock().ok().and_then(|l| l.guns.get(&status.name).and_then(|g| g.aim));
     if let Some([x, y]) = aim {
         g.insert("aim".into(), Value::Array(vec![x.into(), y.into()]));
