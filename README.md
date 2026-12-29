@@ -4,10 +4,21 @@
 Emulators, and Mac games you aim with the mouse. No Terminal, no text files.</p>
 
 <p align="center">
-<a href="https://github.com/ghostwireUS/coretrigger/releases"><b>Download the beta</b></a> ·
-<a href="docs/install.md">Install</a> ·
+<a href="https://github.com/ghostwireUS/coretrigger/releases/download/v0.2.0-beta.1/CoreTrigger-0.2.0-beta.1-apple-silicon.dmg"><img src="docs/images/download.svg" width="340" alt="Download for Mac"></a><br>
+<b>The ready-to-use app. Nothing to build.</b><br>
+Version 0.2.0 beta 1 · 2.6 MB · M1 or later · macOS 13 or later
+</p>
+
+<p align="center">
+Open the download, drag <b>CoreTrigger</b> onto <b>Applications</b>, and open it.<br>
+macOS blocks it the first time: <a href="docs/install.md#3-open-it-the-first-time">click <b>Open Anyway</b> in System Settings</a>.
+</p>
+
+<p align="center">
+<a href="docs/install.md">Install guide</a> ·
 <a href="docs/user-guide.md">User guide</a> ·
-<a href="docs/troubleshooting.md">Troubleshooting</a>
+<a href="docs/troubleshooting.md">Troubleshooting</a> ·
+<a href="https://github.com/ghostwireUS/coretrigger/releases">All versions</a>
 </p>
 
 > **This is a beta.** It has been tested with **PlayStation, Dreamcast and PlayStation 2** games, on the one
@@ -36,7 +47,7 @@ moves the Mac's pointer there, and the trigger is a mouse click. Games just see 
 
 ## Quick start
 
-1. Download the `.dmg` from [Releases](https://github.com/ghostwireUS/coretrigger/releases), open it, and drag
+1. [Download the app](https://github.com/ghostwireUS/coretrigger/releases/download/v0.2.0-beta.1/CoreTrigger-0.2.0-beta.1-apple-silicon.dmg), open it, and drag
    **CoreTrigger** onto **Applications**.
 2. Open it. macOS blocks it the first time; go to **System Settings > Privacy & Security** and click
    **Open Anyway**. ([Why?](docs/install.md#why-macos-blocks-it))

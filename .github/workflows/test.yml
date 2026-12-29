@@ -9,13 +9,18 @@ permissions:
   contents: read
 
 jobs:
-  mac:
+  lint:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Lint
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --locked
-      - name: Package
-        run: tools/macos/package.sh
+      - run: cargo clippy --locked --all-targets -- -D warnings
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: cargo test --locked
+  package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: tools/macos/package.sh

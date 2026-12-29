@@ -5,9 +5,11 @@ macOS 13 or later, and your Sinden Lightgun.
 
 ## 1. Download it
 
-Get **CoreTrigger-…-apple-silicon.dmg** from the
+**[Download CoreTrigger for Mac](https://github.com/ghostwireUS/coretrigger/releases/download/v0.2.0-beta.1/CoreTrigger-0.2.0-beta.1-apple-silicon.dmg)** (2.6 MB). It is the finished app; there is nothing to build.
+
+Every version is on the
 [Releases page](https://github.com/ghostwireUS/coretrigger/releases), under **Assets**. Only download it from
-there.
+this project.
 
 <details><summary>Check the download (optional)</summary>
 

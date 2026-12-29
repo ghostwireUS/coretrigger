@@ -35,7 +35,7 @@ mkdir -p "$settings/Contents/MacOS" "$settings/Contents/Resources"
 sed "s/@VERSION@/$version/g" "$here/settings/Info.plist" > "$settings/Contents/Info.plist"
 cp "$here/AppIcon.icns" "$settings/Contents/Resources/AppIcon.icns"
 rm -f "$settings/Contents/MacOS/settings"
-xcrun swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos13.0" \
+xcrun swiftc -O -swift-version 5 -file-prefix-map "$root=/coretrigger" -parse-as-library -target "$(uname -m)-apple-macos13.0" \
     -o "$settings/Contents/MacOS/settings" "$here"/settings/*.swift
 
 # What is inside comes with its licences.

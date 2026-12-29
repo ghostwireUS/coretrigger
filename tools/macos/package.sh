@@ -13,8 +13,10 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 out="$root/target/macos"
 mkdir -p "$out"
 
-# Rust writes the paths of its sources into the program. Leave this Mac's folders out of it.
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$root=/coretrigger"
+# Compilers write the paths of sources into the program. Leave this Mac's folders out of it. Rust's own
+# are there too where its rust-src component is installed.
+sysroot=$(rustc --print sysroot)
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$sysroot=/rust --remap-path-prefix=$root=/coretrigger"
 export MACOSX_DEPLOYMENT_TARGET=13.0
 cargo build --release --locked --bin coretrigger --target-dir target/dist
 bin=target/dist/release/coretrigger
@@ -23,7 +25,9 @@ bin=target/dist/release/coretrigger
 CORETRIGGER_LICENSES="$out/THIRD-PARTY-LICENSES.txt" "$here/bundle.sh" "$root/$bin" >/dev/null
 app="$out/CoreTrigger.app"
 if grep -rqaF "$HOME" "$app"; then
-    echo "the app contains the path of your home folder; not packaging it" >&2
+    echo "the app contains the path of your home folder; not packaging it:" >&2
+    grep -rlaF "$HOME" "$app" >&2
+    grep -rhaoE "$HOME[A-Za-z0-9_./@+-]*" "$app" | sort -u | head -5 >&2
     exit 1
 fi
 codesign --verify --deep --strict "$app"
