@@ -3,7 +3,7 @@
 //! Display tuning (threshold, exposure, gunsight, trims) is keyed by display, not gun,
 //! because that is where it varies. Per-gun settings are what the vendor driver re-sends to
 //! the gun at every start: button map, recoil, modes. Everything has a default so the file is
-//! optional; `sindenrs config init` writes a commented starting point.
+//! optional; `coretrigger config init` writes a commented starting point.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ pub type Result<T> = std::result::Result<T, ConfigError>;
 
 /// Where the config lives by default.
 pub fn default_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("SINDENRS_CONFIG") {
+    if let Some(p) = std::env::var_os("CORETRIGGER_CONFIG") {
         return PathBuf::from(p);
     }
     #[cfg(target_os = "windows")]
@@ -43,13 +43,13 @@ pub fn default_path() -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
     base.unwrap_or_else(|| PathBuf::from("."))
-        .join("sindenrs")
+        .join("coretrigger")
         .join("config.toml")
 }
 
 /// Where backups and recordings go by default.
 pub fn default_data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("SINDENRS_DATA") {
+    if let Some(p) = std::env::var_os("CORETRIGGER_DATA") {
         return PathBuf::from(p);
     }
     #[cfg(target_os = "windows")]
@@ -60,12 +60,12 @@ pub fn default_data_dir() -> PathBuf {
         .or_else(|| {
             std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share"))
         });
-    base.unwrap_or_else(|| PathBuf::from(".")).join("sindenrs")
+    base.unwrap_or_else(|| PathBuf::from(".")).join("coretrigger")
 }
 
 /// Where throwaway diagnostic captures go.
 pub fn default_cache_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("SINDENRS_CACHE") {
+    if let Some(p) = std::env::var_os("CORETRIGGER_CACHE") {
         return PathBuf::from(p);
     }
     #[cfg(target_os = "windows")]
@@ -74,7 +74,7 @@ pub fn default_cache_dir() -> PathBuf {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")));
-    base.unwrap_or_else(|| PathBuf::from(".")).join("sindenrs")
+    base.unwrap_or_else(|| PathBuf::from(".")).join("coretrigger")
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -86,7 +86,7 @@ pub struct Config {
     pub profiles: BTreeMap<String, DisplayOverrides>,
     /// Settings every gun starts from.
     pub gun: GunConfig,
-    /// Per-gun overrides keyed by the gun's unique id (as `sindenrs list` prints it). Any
+    /// Per-gun overrides keyed by the gun's unique id (as `coretrigger list` prints it). Any
     /// subset of the `[gun]` keys; merged over `[gun]` when that gun is attached.
     pub guns: BTreeMap<String, toml::Table>,
     /// A setup per game, selected with `global.game`: what differs from the rest of the file
@@ -125,7 +125,7 @@ pub struct Game {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Global {
-    /// Log filter, e.g. "info" or "sindenrs=debug".
+    /// Log filter, e.g. "info" or "coretrigger=debug".
     pub log: String,
     /// Display profile to use unless `--profile` says otherwise.
     pub profile: Option<String>,
@@ -137,7 +137,7 @@ pub struct Global {
     pub recoil_gap_ms: u64,
     /// Camera lens radial distortion (division model, radius in half-frame-widths; negative
     /// is barrel). A property of the camera module, so it lives here rather than per display.
-    /// The default was fitted on one gun with `sindenrs replay --fit-lens <recorded frames>`;
+    /// The default was fitted on one gun with `coretrigger replay --fit-lens <recorded frames>`;
     /// refit if the edges still bow in `replay --per-frame` output.
     pub lens_k1: f64,
     /// What moves the system cursor on macOS (ignored elsewhere, where it is always the gun).
@@ -186,6 +186,8 @@ impl Default for Global {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Flip {
+    /// Go by the camera board: see [`crate::ids::is_upright_camera`].
+    Auto,
     None,
     Horizontal,
     Vertical,
@@ -241,7 +243,8 @@ pub struct Display {
     pub offset_y: f64,
     pub ratio_x: f64,
     pub ratio_y: f64,
-    /// Sign applied to the bore offset (-1 modern camera boards, 1 legacy).
+    /// Sign applied to the bore offset: -1 for a camera that is upside down, 1 for one that is
+    /// not. 0 goes by `flip`.
     pub orientation: f64,
     /// Requested camera frame rate; None leaves the camera default.
     pub fps: Option<u32>,
@@ -264,7 +267,7 @@ pub struct Display {
     pub border_thickness: f64,
     pub border_style: BorderStyle,
     /// Draw the border on screen while `run` is tracking. Turn it off when something else
-    /// draws the border (MAME artwork exported with `sindenrs border export`).
+    /// draws the border (MAME artwork exported with `coretrigger border export`).
     pub overlay: bool,
 }
 
@@ -279,13 +282,13 @@ impl Default for Display {
             gain: None,
             gamma: None,
             sharpness: None,
-            flip: Flip::Both,
+            flip: Flip::Auto,
             gunsight_y: 4.9,
             offset_x: 0.0,
             offset_y: 0.0,
             ratio_x: 1.0,
             ratio_y: 1.0,
-            orientation: -1.0,
+            orientation: 0.0,
             fps: None,
             jump_limit: 5.0,
             hover_smoothing: 0.5,
@@ -328,6 +331,22 @@ pub struct DisplayOverrides {
 }
 
 impl Display {
+    /// How to turn the picture, and the sign of the bore offset, for a camera that is known to be
+    /// the right way up, or not.
+    pub fn mounting(&self, upright: bool) -> (Flip, f64) {
+        let flip = match self.flip {
+            Flip::Auto if upright => Flip::None,
+            Flip::Auto => Flip::Both,
+            f => f,
+        };
+        let sign = match flip {
+            _ if self.orientation != 0.0 => self.orientation,
+            Flip::None => 1.0,
+            _ => -1.0,
+        };
+        (flip, sign)
+    }
+
     pub fn plain_border(&self) -> bool {
         self.border_style == BorderStyle::Plain
     }
@@ -388,14 +407,14 @@ pub struct GunConfig {
     /// Label used in logs and status lines. Defaults to the gun's unique id.
     pub name: String,
     /// Bore offset `[x, y]` in percent of the camera frame. Unset reads the value stored in
-    /// the gun's EEPROM, which is where `sindenrs calibrate` saves it.
+    /// the gun's EEPROM, which is where `coretrigger calibrate` saves it.
     pub calibration: Option<[f64; 2]>,
     /// Report positions as joystick axes (firmware 1.9+ with the joystick device enabled).
     pub joystick: bool,
     /// Pointing off-screen acts as reload.
     pub offscreen_reload: bool,
     /// Let the gun's own button combo enter the vendor's calibration mode. Off by default:
-    /// it overwrites the EEPROM offsets that `sindenrs calibrate` measured.
+    /// it overwrites the EEPROM offsets that `coretrigger calibrate` measured.
     pub calibration_mode: bool,
     /// Whether D-pad up toggles recoil on the gun.
     pub recoil_toggle: bool,
@@ -951,6 +970,49 @@ fn with_values(text: &str, changes: &[Change]) -> anyhow::Result<String> {
     Ok(out)
 }
 
+/// What a new user on a Mac starts with: the thin border, and the gun's own mouse as the pointer,
+/// which needs no permission beyond the camera.
+#[cfg(target_os = "macos")]
+const STARTER: &str = "\
+# Settings for the Sinden Lightgun. The settings window changes these; you do not need to.
+
+[global]
+cursor = \"gun\"
+
+[display]
+border_style = \"plain\"
+border_thickness = 1.0
+hover_smoothing = 0.9
+gunsight_y = 4.39
+";
+
+/// Take over the settings of Sindenrs, as this app was called before. That file is left where it is.
+#[cfg(target_os = "macos")]
+pub fn adopt_old(path: &Path) -> std::io::Result<bool> {
+    let old = path.parent().and_then(Path::parent).map(|d| d.join("sindenrs/config.toml"));
+    let Some(old) = old.filter(|o| o.is_file() && !path.exists()) else {
+        return Ok(false);
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::copy(old, path).map(|_| true)
+}
+
+/// Give a new user a configuration file to start from. Leaves one that is there alone.
+#[cfg(target_os = "macos")]
+pub fn write_starter(path: &Path) -> std::io::Result<bool> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    match std::fs::File::options().write(true).create_new(true).open(path) {
+        Ok(mut f) => f.write_all(STARTER.as_bytes()).map(|()| true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Save the display to play on into the configuration file, creating it if need be: for the
 /// game being played, if there is one, as everywhere in the settings window.
 pub fn save_screen(path: &std::path::Path, screen: &str) -> anyhow::Result<()> {
@@ -994,8 +1056,8 @@ fn prune_defaults(t: &mut toml::Table, def: &toml::Table) {
 
 /// The header `config init` writes above the detected guns.
 pub fn example_header() -> &'static str {
-    "# sindenrs configuration. Every key is optional; `sindenrs config show --defaults` lists\n\
-     # them all with their defaults, and `sindenrs config show` prints what is in effect.\n\
+    "# coretrigger configuration. Every key is optional; `coretrigger config show --defaults` lists\n\
+     # them all with their defaults, and `coretrigger config show` prints what is in effect.\n\
      #\n\
      # [global]    log, profile, auto_recover, recoil_gap_ms, lens_k1, cursor (macOS: driver|gun),\n\
      #             screen (macOS: \"built-in\", \"external\" or a display's name), sounds,\n\
@@ -1004,7 +1066,7 @@ pub fn example_header() -> &'static str {
      #             exposure, contrast, border_thickness, aspect, overlay, offset/ratio trims\n\
      # [profiles.<name>]  any subset of [display]; pick one with --profile or global.profile\n\
      # [gun]       what every gun gets: buttons, recoil, joystick, offscreen_reload\n\
-     # [guns.\"<id>\"]  per-gun overrides (any [gun] key), keyed by the id `sindenrs list` prints\n\
+     # [guns.\"<id>\"]  per-gun overrides (any [gun] key), keyed by the id `coretrigger list` prints\n\
      # [games.<id>]  a setup per game: name, app, file, console_gun, screen, and any [display] and [gun] keys\n\
      #             under display and gun; the settings window makes these\n\
      #\n\
@@ -1015,6 +1077,50 @@ pub fn example_header() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_camera_is_turned_by_its_board_unless_told() {
+        let mut d = Display::default();
+        assert_eq!(d.mounting(false), (Flip::Both, -1.0));
+        assert_eq!(d.mounting(true), (Flip::None, 1.0));
+        d.flip = Flip::None;
+        assert_eq!(d.mounting(false), (Flip::None, 1.0));
+        d.flip = Flip::Both;
+        assert_eq!(d.mounting(true), (Flip::Both, -1.0));
+        d.orientation = 1.0;
+        assert_eq!(d.mounting(true), (Flip::Both, 1.0));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn settings_from_the_old_name_are_taken_over_once() {
+        let dir = std::env::temp_dir().join(format!("coretrigger-old-{}", std::process::id()));
+        let path = dir.join("coretrigger/config.toml");
+        assert!(!adopt_old(&path).expect("nothing to take"));
+        std::fs::create_dir_all(dir.join("sindenrs")).expect("dir");
+        std::fs::write(dir.join("sindenrs/config.toml"), "[global]\nsounds = false\n").expect("write");
+        assert!(adopt_old(&path).expect("take"));
+        assert!(!Config::load(&path).expect("read").global.sounds);
+        std::fs::write(&path, "").expect("write");
+        assert!(!adopt_old(&path).expect("leave alone"));
+        assert!(Config::load(&path).expect("read").global.sounds);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_new_user_gets_a_file_and_an_old_one_keeps_theirs() {
+        let dir = std::env::temp_dir().join(format!("coretrigger-starter-{}", std::process::id()));
+        let path = dir.join("deep/config.toml");
+        assert!(write_starter(&path).expect("write"));
+        let c = Config::load(&path).expect("it reads back");
+        assert!(c.display.plain_border());
+        assert_eq!(c.global.cursor, CursorDriver::Gun);
+        std::fs::write(&path, "[global]\nsounds = false\n").expect("write");
+        assert!(!write_starter(&path).expect("leave alone"));
+        assert!(!Config::load(&path).expect("read").global.sounds);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_new_calibration_drops_the_note_about_the_old_one() {

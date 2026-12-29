@@ -7,9 +7,9 @@
 # One-off and safe to re-run: it no-ops if the identity already exists. The GUI equivalent is
 # Keychain Access > Certificate Assistant > Create a Certificate (Self-Signed Root, Code
 # Signing). Remove it with:
-#   security delete-identity -c "sindenrs_macos_dev" ~/Library/Keychains/login.keychain-db
+#   security delete-identity -c "coretrigger_macos_dev" ~/Library/Keychains/login.keychain-db
 set -eu
-identity="${SINDENRS_SIGN_IDENTITY:-sindenrs_macos_dev}"
+identity="${CORETRIGGER_SIGN_IDENTITY:-coretrigger_macos_dev}"
 kc="$HOME/Library/Keychains/login.keychain-db"
 
 if security find-identity -p codesigning | grep -q "\"$identity\""; then
@@ -31,10 +31,10 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
 # 3's modern default MAC fails to import ("MAC verification failed"). A throwaway password keeps
 # the MAC check happy.
 openssl pkcs12 -export -legacy -inkey "$tmp/key.pem" -in "$tmp/cert.pem" \
-    -name "$identity" -out "$tmp/id.p12" -passout pass:sindenrs
+    -name "$identity" -out "$tmp/id.p12" -passout pass:coretrigger
 
 # -A lets codesign use the private key without a keychain prompt on each build.
-security import "$tmp/id.p12" -k "$kc" -P "sindenrs" -A
+security import "$tmp/id.p12" -k "$kc" -P "coretrigger" -A
 
 echo "created code-signing identity \"$identity\" in the login keychain"
 security find-identity -p codesigning | grep "$identity"

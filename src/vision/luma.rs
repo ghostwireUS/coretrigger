@@ -97,7 +97,7 @@ pub fn luma_stats(luma: &[u8]) -> (f64, u8) {
 mod tests {
     #[test]
     fn pgm_round_trips() {
-        let dir = std::env::temp_dir().join(format!("sindenrs-pgm-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("coretrigger-pgm-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("f.pgm");
         let luma: Vec<u8> = (0..12).collect();

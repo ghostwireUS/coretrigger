@@ -7,7 +7,7 @@ typealias Dict = [String: Any]
 
 /// One request to the running driver. Blocking; call off the main thread.
 enum Driver {
-    static let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("sindenrs-ui.sock")
+    static let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("coretrigger-ui.sock")
 
     /// The reply's JSON and whatever bytes follow it, or nil if no driver is running.
     static func ask(_ command: String, _ body: String = "") -> (Dict, Data)? {
@@ -301,6 +301,12 @@ final class Model: ObservableObject {
         save([Change(path: base + [key], value: value)])
     }
 
+    /// Which way up the gun's camera is, whatever is played. The other setting follows it.
+    func saveCameraFlip(_ flip: String) {
+        save([Change(path: ["display", "flip"], value: flip == "auto" ? nil : flip),
+              Change(path: ["display", "orientation"], value: nil)])
+    }
+
     func saveGun(_ values: [([String], Any)]) {
         guard let g = gun, g.known else { return }
         save(values.map { path, value in
@@ -369,12 +375,12 @@ final class Model: ObservableObject {
         send(on ? "border on" : "border off")
     }
 
-    /// Start the driver: the app this one sits inside (Sindenrs.app/Contents/Helpers).
+    /// Start the driver: the app this one sits inside (CoreTrigger.app/Contents/Helpers).
     func start() {
         let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
         guard app.pathExtension == "app" else {
-            saveError = "Sindenrs.app was not found around this window's app."
+            saveError = "CoreTrigger.app was not found around this window's app."
             return
         }
         startedAt = Date()

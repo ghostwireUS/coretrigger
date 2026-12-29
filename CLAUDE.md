@@ -13,7 +13,7 @@ This is a Rust project using Nix flakes with a pinned toolchain. First load the 
 - `cargo run` — build (debug) and run
 - `cargo build --release` — optimized build
 - `nix run` — build and run via Nix
-- `./result/bin/sindenrs` — the nix-built binary
+- `./result/bin/coretrigger` — the nix-built binary
 
 ### Test, lint, format
 
@@ -24,15 +24,15 @@ This is a Rust project using Nix flakes with a pinned toolchain. First load the 
 
 ### macOS
 
-- `tools/macos/bundle.sh [bin]` — package a build as `target/macos/Sindenrs.app`, signed with
-  `$SINDENRS_SIGN_IDENTITY` (default "sindenrs_macos_dev", a self-signed Code Signing certificate;
+- `tools/macos/bundle.sh [bin]` — package a build as `target/macos/CoreTrigger.app`, signed with
+  `$CORETRIGGER_SIGN_IDENTITY` (default "coretrigger_macos_dev", a self-signed Code Signing certificate;
   ad hoc without it). Camera access is granted to that app.
 - `tools/macos/install.sh [dir]` — build the release app and copy it to `/Applications` (or
-  `dir`). Opening Sindenrs.app with no arguments runs `sindenrs run`, logging to
-  `~/Library/Logs/Sindenrs.log`; a second `run` exits (one per user).
-- `tools/macos/run-bundled.sh [--bin path] -- <args>` — run sindenrs from the app (needed for
+  `dir`). Opening CoreTrigger.app with no arguments runs `coretrigger run`, logging to
+  `~/Library/Logs/CoreTrigger.log`; a second `run` exits (one per user).
+- `tools/macos/run-bundled.sh [--bin path] -- <args>` — run coretrigger from the app (needed for
   the camera from an agent or IDE session); pass absolute paths. Each run keeps its own log in
-  `target/macos/logs/` (`target/macos/sindenrs.log` links to the latest).
+  `target/macos/logs/` (`target/macos/coretrigger.log` links to the latest).
 - `tools/macos/bench-wedge.sh gun|driver [masked|unmasked] [norecoil]` — hands-free write-wedge
   test (900 frames, centre heartbeat); prints CLEAN/WEDGED and the port-close timing.
 - `[global] cursor = "driver" | "gun"` (or `--cursor` on `run` / `debug track`): on macOS, the
@@ -41,7 +41,7 @@ This is a Rust project using Nix flakes with a pinned toolchain. First load the 
   and global shortcuts: ⌃⌥B border, ⌃⌥C reticle at each gun's aim, ⌃⌥P camera view (feed +
   detector view), ⌃⌥⌘Q quits; `tools/macos/stop.sh` also quits from a shell (quitting is
   Ctrl-C: a clean stop).
-- `tools/macos/login-item.sh install|uninstall|status` — opt-in `sindenrs run` at login via
+- `tools/macos/login-item.sh install|uninstall|status` — opt-in `coretrigger run` at login via
   launchd. Off by default; do not install it unless the user asks.
 
 ### Nix
@@ -69,7 +69,7 @@ hardware findings and the roadmap.
   `track`, `replay`, `camera`, raw frames)
 - **src/protocol/** — wire protocol, auth, events (pure, unit tested)
 - **src/config.rs** — TOML config (global / display+profiles / `[gun]` baseline + `[guns."<id>"]`
-  overrides); `~/.config/sindenrs/config.toml`; `to_toml` writes only non-default keys
+  overrides); `~/.config/coretrigger/config.toml`; `to_toml` writes only non-default keys
 - **src/gun.rs** — serial session with one gun; `apply_config` sends the vendor startup burst
 - **src/runtime.rs** — the per-gun tracking loop shared by `debug track`, `run` and `calibrate`
   (Linux and macOS; `run`/`calibrate` still Linux-only for the overlay);
@@ -101,7 +101,7 @@ hardware findings and the roadmap.
   line extraction, `code.rs` the coded-border tab layout (shared by overlay and detector),
   `acquire.rs` border finder (edge lines and decoded tabs → corners; hull fallback is always
   flagged unreliable), `lensfit.rs` fits `k1` from recorded frames
-  (`sindenrs debug replay --fit-lens corpus/<dir>`; `--per-frame --lines` dumps sides and tabs)
+  (`coretrigger debug replay --fit-lens corpus/<dir>`; `--per-frame --lines` dumps sides and tabs)
 - **udev/** — the udev rules files; **docs/notes.md** — the hardware-session dev log; `corpus/` holds
   recorded frames (gitignored)
 - **flake.nix** also exports `nixosModules.default` (udev rules, groups, settings, user service)
@@ -112,7 +112,7 @@ hardware findings and the roadmap.
   `rust-bin.fromRustupToolchainFile`, so builds stay reproducible. Bump `channel` to upgrade.
 
 Hardware notes: the gun firmware wedges if an auth command (109/110) is sent without its
-32-byte payload; recover with `sindenrs gun reset` (1200-baud bootloader touch). Hub port
+32-byte payload; recover with `coretrigger gun reset` (1200-baud bootloader touch). Hub port
 power-cycling only re-enumerates it. Never send a frame with command byte 0xAA. Vendor reference binary (Mono) can be run from the RE tree for A/B checks.
 Firmware 1.9 (2026 guns, SindenCamC camera board 16d0:1097): serial queries stop being
 answered once streaming (121) has started, and a query sent then can stop the firmware
@@ -123,7 +123,7 @@ its hub port, so `uhubctl` port power-cycling cannot cold-boot it: only repluggi
 recovers. So: read everything (queries 101/102/104/105/111…) before 121, never after —
 positions and events remain fine (`runtime::prepare_gun` enforces the order).
 
-`docs/STATUS.md` is the owner's plain-language page on where the project stands: update it when
+`docs/STATUS.md` is the plain-language page on where the project stands: update it when
 something lands or is confirmed on the real gun, and say there what was not checked.
 
 ## Commits

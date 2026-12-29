@@ -177,10 +177,10 @@
 
           });
 
-          sindenrs = self.packages.${system}.default;
+          coretrigger = self.packages.${system}.default;
 
           # Cross-compiled Windows binary: `nix build .#windows`
-          # Output: ./result/bin/sindenrs.exe
+          # Output: ./result/bin/coretrigger.exe
           windows = craneLib.buildPackage ((windowsArgsFor system) // {
             cargoArtifacts = windowsCargoArtifactsFor system;
           });
@@ -270,11 +270,11 @@
 
 
       # NixOS module: device access (udev rules), the package, and optionally the driver as
-      # a user service. Import as `sindenrs.nixosModules.default` and set
-      # `services.sindenrs.enable = true;`.
+      # a user service. Import as `coretrigger.nixosModules.default` and set
+      # `services.coretrigger.enable = true;`.
       nixosModules.default = { config, lib, pkgs, ... }:
         let
-          cfg = config.services.sindenrs;
+          cfg = config.services.coretrigger;
           tomlFormat = pkgs.formats.toml { };
           # The rules files live in udev/ so non-Nix users can copy them; the RUN line
           # needs absolute paths here.
@@ -291,18 +291,18 @@
               cp ${pkgs.writeText "71-sinden-lightgun-input.rules" inputRules} $out/lib/udev/rules.d/71-sinden-lightgun-input.rules
             ''}
           '';
-          configFile = tomlFormat.generate "sindenrs-config.toml" cfg.settings;
+          configFile = tomlFormat.generate "coretrigger-config.toml" cfg.settings;
           configArgs = lib.optionals (cfg.settings != { }) [ "--config" "${configFile}" ];
-          runCommand = lib.escapeShellArgs ([ "${cfg.package}/bin/sindenrs" ] ++ configArgs ++ [ "run" ] ++ cfg.session.extraArgs);
+          runCommand = lib.escapeShellArgs ([ "${cfg.package}/bin/coretrigger" ] ++ configArgs ++ [ "run" ] ++ cfg.session.extraArgs);
         in
         {
-          options.services.sindenrs = {
-            enable = lib.mkEnableOption "Sinden Lightgun support (udev rules, device access, the sindenrs package)";
+          options.services.coretrigger = {
+            enable = lib.mkEnableOption "Sinden Lightgun support (udev rules, device access, the coretrigger package)";
             package = lib.mkOption {
               type = lib.types.package;
               default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-              defaultText = lib.literalExpression "sindenrs.packages.\${system}.default";
-              description = "The sindenrs package to install.";
+              defaultText = lib.literalExpression "coretrigger.packages.\${system}.default";
+              description = "The coretrigger package to install.";
             };
             users = lib.mkOption {
               type = lib.types.listOf lib.types.str;
@@ -345,23 +345,23 @@
               description = ''
                 The driver's configuration, written to a file in the Nix store and passed to
                 the session service with `--config`. Empty means the driver reads
-                `~/.config/sindenrs/config.toml` instead. The file is read-only, which is
-                fine: `sindenrs calibrate` saves its result into the gun, not the config.
+                `~/.config/coretrigger/config.toml` instead. The file is read-only, which is
+                fine: `coretrigger calibrate` saves its result into the gun, not the config.
               '';
             };
             session = {
-              enable = lib.mkEnableOption "running `sindenrs run` as a user service in the graphical session";
+              enable = lib.mkEnableOption "running `coretrigger run` as a user service in the graphical session";
               extraArgs = lib.mkOption {
                 type = lib.types.listOf lib.types.str;
                 default = [ ];
                 example = [ "--profile" "crt" ];
-                description = "Extra command-line arguments for `sindenrs run`.";
+                description = "Extra command-line arguments for `coretrigger run`.";
               };
               command = lib.mkOption {
                 type = lib.types.str;
                 readOnly = true;
                 description = ''
-                  The full `sindenrs run` command line the service runs, for sessions that
+                  The full `coretrigger run` command line the service runs, for sessions that
                   are not managed by systemd (a bare `startx` session): run it in the
                   background from the session script before starting the frontend.
                 '';
@@ -373,14 +373,14 @@
             environment.systemPackages = [ cfg.package ];
             services.udev.packages = [ udevRules ];
             users.users = lib.genAttrs cfg.users (_: { extraGroups = [ "dialout" "video" ]; });
-            services.sindenrs.session.command = runCommand;
+            services.coretrigger.session.command = runCommand;
 
             # A user service, because the border is a window on the user's display: a system
             # service has no DISPLAY / WAYLAND_DISPLAY and no seat ACLs. Sessions started by a
             # display manager or a Wayland compositor reach graphical-session.target and
             # import the display variables; a bare startx session does neither, so it runs
-            # `services.sindenrs.session.command` itself instead.
-            systemd.user.services.sindenrs = lib.mkIf cfg.session.enable {
+            # `services.coretrigger.session.command` itself instead.
+            systemd.user.services.coretrigger = lib.mkIf cfg.session.enable {
               description = "Sinden Lightgun driver";
               wantedBy = [ "graphical-session.target" ];
               partOf = [ "graphical-session.target" ];

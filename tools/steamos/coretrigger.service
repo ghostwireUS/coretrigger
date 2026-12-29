@@ -1,5 +1,5 @@
 [Unit]
-Description=Sinden Lightgun driver (sindenrs)
+Description=Sinden Lightgun driver (coretrigger)
 # Game Mode (gamescope-session) and Desktop Mode (Plasma) both bring this target up.
 After=graphical-session.target
 PartOf=graphical-session.target
@@ -8,7 +8,7 @@ PartOf=graphical-session.target
 Type=exec
 # Game Mode keeps its DISPLAY here; in Desktop Mode Plasma imports it into the manager.
 EnvironmentFile=-%t/gamescope-environment
-ExecStart=%h/.local/bin/sindenrs run
+ExecStart=%h/.local/bin/coretrigger run
 Restart=on-failure
 RestartSec=3
 

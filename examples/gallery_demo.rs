@@ -3,15 +3,15 @@
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
-    use sindenrs::overlay::{self, Scene};
+    use coretrigger::overlay::{self, Scene};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     let mut args = std::env::args().skip(1);
-    sindenrs::screens::prefer(args.next().as_deref());
+    coretrigger::screens::prefer(args.next().as_deref());
     let seconds: u64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(8);
-    println!("showing on {}", sindenrs::screens::resolve()?);
+    println!("showing on {}", coretrigger::screens::resolve()?);
     let targets: Vec<[f64; 2]> = [15.0, 50.0, 85.0]
         .into_iter()
         .flat_map(|y| [15.0, 50.0, 85.0].map(|x| [x, y]))

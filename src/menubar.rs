@@ -247,7 +247,7 @@ define_class!(
     /// time the menu opens.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "SindenrsMenuTarget"]
+    #[name = "CoreTriggerMenuTarget"]
     #[ivars = TargetIvars]
     struct Target;
 
@@ -261,7 +261,7 @@ define_class!(
     }
 
     unsafe impl NSApplicationDelegate for Target {
-        /// Sindenrs.app opened again while it runs: show its window.
+        /// CoreTrigger.app opened again while it runs: show its window.
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn reopened(&self, _app: &NSApplication, _visible: bool) -> bool {
             crate::ui::open_window();
@@ -390,7 +390,7 @@ impl Target {
         let mtm = self.mtm();
         let iv = self.ivars();
         menu.removeAllItems();
-        menu.addItem(&self.item("Sindenrs", None, ""));
+        menu.addItem(&self.item("CoreTrigger", None, ""));
         let lines = iv.status.lock().map(|s| s.clone()).unwrap_or_default();
         if lines.is_empty() {
             menu.addItem(&self.item("Starting…", None, ""));
@@ -456,7 +456,7 @@ impl Target {
         menu.addItem(&self.item("Edit Settings File…", Some(sel!(editSettings:)), ""));
         menu.addItem(&self.item("Reload Settings", Some(sel!(reloadSettings:)), ""));
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let quit = self.item("Quit Sindenrs", Some(sel!(quit:)), "q");
+        let quit = self.item("Quit CoreTrigger", Some(sel!(quit:)), "q");
         quit.setKeyEquivalentModifierMask(
             NSEventModifierFlags::Control
                 | NSEventModifierFlags::Option
@@ -527,7 +527,7 @@ impl MenuBar {
         if let Some(button) = item.button(mtm) {
             let icon = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                 &NSString::from_str("scope"),
-                Some(&NSString::from_str("Sindenrs")),
+                Some(&NSString::from_str("CoreTrigger")),
             );
             if let Some(icon) = icon {
                 icon.setTemplate(true);

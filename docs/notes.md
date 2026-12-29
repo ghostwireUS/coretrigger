@@ -40,9 +40,9 @@ write. Recovery is layered and automatic in every `gun` command:
 2. **Bootloader touch:** open the port at 1200 baud with DTR low (the Leonardo reset). The
    Arduino USB core handles it in the USB interrupt, so it works with the main loop stuck.
    The gun spends about four seconds as the Caterina bootloader (`2341:0036`) and comes back
-   as itself; `sindenrs gun reset` does just this, and it is plain serial so it works on
+   as itself; `coretrigger gun reset` does just this, and it is plain serial so it works on
    Windows too.
-3. Switch the gun's internal hub port off and on (`sindenrs gun power-cycle`, through the
+3. Switch the gun's internal hub port off and on (`coretrigger gun power-cycle`, through the
    kernel's sysfs `disable` attribute so the hub driver does not immediately re-power it).
    Measured: this re-enumerates the gun but does **not** reset the microcontroller, so it is
    only a fallback for when the serial port has vanished.

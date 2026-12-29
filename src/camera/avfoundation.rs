@@ -65,7 +65,7 @@ struct SinkIvars {
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "SindenrsFrameSink"]
+    #[name = "CoreTriggerFrameSink"]
     #[ivars = SinkIvars]
     struct FrameSink;
 
@@ -213,7 +213,7 @@ pub fn ensure_access() -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "camera access denied: allow it under System Settings > Privacy & Security > Camera \
-             for the app running sindenrs (Terminal, or the sindenrs app bundle); an app without \
+             for the app running coretrigger (Terminal, or the coretrigger app bundle); an app without \
              NSCameraUsageDescription, such as an editor or agent host, is refused without a prompt",
         ))
     }
@@ -357,7 +357,7 @@ impl Device {
                 dispatch2::DispatchQoS::UserInteractive,
                 0,
             );
-            let queue = DispatchQueue::new("sindenrs.camera", Some(&attr));
+            let queue = DispatchQueue::new("coretrigger.camera", Some(&attr));
             output.setSampleBufferDelegate_queue(
                 Some(ProtocolObject::from_ref(&*sink)),
                 Some(&queue),

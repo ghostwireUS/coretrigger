@@ -49,7 +49,7 @@ define_class!(
     /// The page: draws the border and targets, and turns clicks into scored shots.
     #[unsafe(super(NSView, NSResponder, objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "SindenrsPreviewPage"]
+    #[name = "CoreTriggerPreviewPage"]
     #[ivars = ViewIvars]
     struct PageView;
 
@@ -186,7 +186,7 @@ define_class!(
     /// A borderless window that can still take key events.
     #[unsafe(super(NSWindow, NSResponder, objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "SindenrsPreviewWindow"]
+    #[name = "CoreTriggerPreviewWindow"]
     struct KeyWindow;
 
     impl KeyWindow {

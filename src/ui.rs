@@ -1,6 +1,6 @@
 //! What the settings window talks to.
 //!
-//! The window is a separate app (`tools/macos/settings`) inside `Sindenrs.app`. It never touches
+//! The window is a separate app (`tools/macos/settings`) inside `CoreTrigger.app`. It never touches
 //! the gun, the camera or the configuration file itself: it asks the running driver over a Unix
 //! socket in the user's private temporary directory. One request per connection: the client
 //! writes a command line, for `set` followed by a TOML body, and closes its writing half; the
@@ -30,7 +30,7 @@ const WATCH_FOR: Duration = Duration::from_secs(2);
 const MAX_REQUEST: u64 = 64 * 1024;
 
 pub fn socket_path() -> PathBuf {
-    std::env::temp_dir().join("sindenrs-ui.sock")
+    std::env::temp_dir().join("coretrigger-ui.sock")
 }
 
 /// The parts of one `run` session the window can see and steer.
@@ -381,11 +381,11 @@ fn json(v: &Value) -> String {
 }
 
 /// Open the settings window: the app beside this one in the bundle. `false` if there is none
-/// (the driver was not started from `Sindenrs.app`).
+/// (the driver was not started from `CoreTrigger.app`).
 pub fn open_window() -> bool {
     let app = std::env::current_exe()
         .ok()
-        .and_then(|p| Some(p.parent()?.parent()?.join("Helpers/Sindenrs Settings.app")))
+        .and_then(|p| Some(p.parent()?.parent()?.join("Helpers/CoreTrigger Settings.app")))
         .filter(|p| p.exists());
     let Some(app) = app else {
         return false;
@@ -403,7 +403,7 @@ mod tests {
     use crate::runtime::Status;
 
     fn hub(name: &str) -> (Arc<Hub>, Session, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("sindenrs-ui-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("coretrigger-ui-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
         let path = dir.join("config.toml");
         std::fs::write(&path, "# mine\n[guns.\"7\"]\nname = \"p1\" # me\n").expect("write");

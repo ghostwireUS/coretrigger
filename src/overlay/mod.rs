@@ -122,7 +122,7 @@ pub fn run_until(scene: Arc<Mutex<Scene>>, stop: &AtomicBool, aspect: f64) -> Re
 }
 
 fn run_inner(scene: &Mutex<Scene>, stop: &AtomicBool, aspect: f64) -> Result<()> {
-    let mut win = open("sindenrs", aspect)?;
+    let mut win = open("coretrigger", aspect)?;
     let mut px: Vec<u32> = Vec::new();
     let mut last: Option<(Scene, (u32, u32))> = None;
     let mut drawn: Option<Instant> = None;

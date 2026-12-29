@@ -1,5 +1,5 @@
 # Sinden Lightgun: how the gun's own HID devices appear to the rest of the system. Optional;
-# the NixOS module installs it when services.sindenrs.hideFromDesktop / tagAsGun are set.
+# the NixOS module installs it when services.coretrigger.hideFromDesktop / tagAsGun are set.
 #
 # The gun reports its aim on its own HID mouse (absolute axes) and its buttons as mouse
 # buttons and keys. A game reading evdev (MAME's udev lightgun provider) wants those; the

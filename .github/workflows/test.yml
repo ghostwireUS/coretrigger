@@ -3,16 +3,19 @@ name: Test
 on:
   pull_request:
   push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  tests:
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
+  mac:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: DeterminateSystems/nix-installer-action@v23
-      - uses: DeterminateSystems/magic-nix-cache-action@v15
-      - run: nix build
-      - run: nix flake check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Package
+        run: tools/macos/package.sh

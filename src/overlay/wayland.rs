@@ -44,7 +44,7 @@ use wayland_client::{Connection, EventQueue, QueueHandle};
 use super::{Event, Rect};
 
 /// The namespace the compositor sees; some show it in debug output and rules.
-const NAMESPACE: &str = "sindenrs";
+const NAMESPACE: &str = "coretrigger";
 /// How many shm buffers to cycle through. Two is enough to draw the next frame while the
 /// compositor still holds the last one.
 const MAX_BUFFERS: usize = 2;

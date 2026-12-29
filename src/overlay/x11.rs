@@ -335,7 +335,7 @@ fn set_wm_hints(conn: &RustConnection, win: Window, title: &str) -> Result<()> {
         win,
         AtomEnum::WM_CLASS,
         AtomEnum::STRING,
-        b"sindenrs\0sindenrs\0",
+        b"coretrigger\0coretrigger\0",
     )?;
     conn.change_property32(
         PropMode::REPLACE,

@@ -1,0 +1,15 @@
+CoreTrigger (beta): use a Sinden Lightgun on an Apple silicon Mac
+
+1. Drag CoreTrigger onto the Applications folder.
+2. Open CoreTrigger from Applications. macOS says it could not verify the app. Click Done.
+3. Open System Settings > Privacy & Security, scroll down, and click Open Anyway next to
+   CoreTrigger. Confirm.
+4. Plug in the gun. When macOS asks to use the camera, click Allow. It is the gun's camera.
+5. In the window that opens: Display, choose your screen. Then Aim > Start Calibration.
+
+macOS shows step 3 because this beta is not signed with a paid Apple Developer account. Only do it
+for a copy you downloaded from https://github.com/ghostwireUS
+
+To quit: Control-Option-Command-Q, or the crosshair in the menu bar.
+
+Unofficial. Not made or endorsed by Sinden Technology.

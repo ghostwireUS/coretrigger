@@ -1,4 +1,4 @@
-//! sindenrs command-line tool: list hardware, calibrate, run the driver, talk to the gun.
+//! coretrigger command-line tool: list hardware, calibrate, run the driver, talk to the gun.
 
 // The camera commands only have a Linux backend so far; keep the shared helpers quiet elsewhere.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
@@ -11,11 +11,11 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::Path;
 use tracing::{debug, info, warn};
 
-use sindenrs::camera::{cid, PixelFormat};
-use sindenrs::control::{CalSummary, GunEntry, GunList};
-use sindenrs::discovery;
-use sindenrs::gun::Gun;
-use sindenrs::protocol::{cmd, percent_to_axis};
+use coretrigger::camera::{cid, PixelFormat};
+use coretrigger::control::{CalSummary, GunEntry, GunList};
+use coretrigger::discovery;
+use coretrigger::gun::Gun;
+use coretrigger::protocol::{cmd, percent_to_axis};
 
 /// Make Ctrl-C set `stop`. The process may go through several phases that each bring their
 /// own flag (`run`, then a menu-launched calibration, then `run` again), but a handler can
@@ -42,16 +42,16 @@ fn on_ctrl_c(stop: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<()>
 }
 
 #[derive(Parser)]
-#[command(name = "sindenrs", version, about = "Sinden Lightgun driver")]
+#[command(name = "coretrigger", version, about = "Sinden Lightgun driver")]
 struct Cli {
     /// Which gun, when more than one is attached: its name or id from the config, or its
-    /// serial port (e.g. /dev/ttyACM1). `sindenrs list` shows them.
+    /// serial port (e.g. /dev/ttyACM1). `coretrigger list` shows them.
     #[arg(long, short = 'g', global = true)]
     gun: Option<String>,
-    /// Log level filter (also honours RUST_LOG), e.g. `debug` or `sindenrs=trace`.
+    /// Log level filter (also honours RUST_LOG), e.g. `debug` or `coretrigger=trace`.
     #[arg(long, global = true)]
     log: Option<String>,
-    /// Config file (default: $XDG_CONFIG_HOME/sindenrs/config.toml, or $SINDENRS_CONFIG).
+    /// Config file (default: $XDG_CONFIG_HOME/coretrigger/config.toml, or $CORETRIGGER_CONFIG).
     #[arg(long, global = true)]
     config: Option<PathBuf>,
     /// Display profile from the config's [profiles.<name>] tables.
@@ -248,8 +248,8 @@ enum ConfigCmd {
 /// Loaded once in main and handed to commands.
 struct Ctx {
     path: PathBuf,
-    cfg: sindenrs::config::Config,
-    display: sindenrs::config::Display,
+    cfg: coretrigger::config::Config,
+    display: coretrigger::config::Display,
     /// The `--gun` selector, if any.
     gun: Option<String>,
 }
@@ -510,7 +510,7 @@ enum CursorArg {
     Gun,
 }
 
-impl From<CursorArg> for sindenrs::config::CursorDriver {
+impl From<CursorArg> for coretrigger::config::CursorDriver {
     fn from(c: CursorArg) -> Self {
         match c {
             CursorArg::Driver => Self::Driver,
@@ -527,9 +527,9 @@ enum FlipArg {
     Both,
 }
 
-impl From<FlipArg> for sindenrs::vision::acquire::Flip {
+impl From<FlipArg> for coretrigger::vision::acquire::Flip {
     fn from(f: FlipArg) -> Self {
-        use sindenrs::vision::acquire::Flip;
+        use coretrigger::vision::acquire::Flip;
         match f {
             FlipArg::None => Flip::None,
             FlipArg::Horizontal => Flip::Horizontal,
@@ -541,10 +541,10 @@ impl From<FlipArg> for sindenrs::vision::acquire::Flip {
 
 /// Camera settings from the display config, with CLI flags taking precedence.
 fn camera_settings_from(
-    display: &sindenrs::config::Display,
+    display: &coretrigger::config::Display,
     cli: &CameraSettings,
 ) -> CameraSettings {
-    use sindenrs::config::Exposure;
+    use coretrigger::config::Exposure;
     let mut s = cli.clone();
     if s.exposure.is_none() {
         s.exposure = Some(match display.exposure {
@@ -625,8 +625,8 @@ enum AnyGunCmd {
     },
 }
 
-/// Opened as `Sindenrs.app` with no arguments (a double-click, Spotlight, `open`): nothing to
-/// print help to, so act as `sindenrs run` and log to a file. Run from a shell, no arguments
+/// Opened as `CoreTrigger.app` with no arguments (a double-click, Spotlight, `open`): nothing to
+/// print help to, so act as `coretrigger run` and log to a file. Run from a shell, no arguments
 /// still prints the help.
 #[cfg(target_os = "macos")]
 fn opened_as_app() -> bool {
@@ -643,14 +643,23 @@ fn opened_as_app() -> bool {
 fn main() -> Result<()> {
     let as_app = opened_as_app();
     let cli = if as_app {
-        Cli::parse_from(["sindenrs", "run"])
+        Cli::parse_from(["coretrigger", "run"])
     } else {
         Cli::parse()
     };
     let path = cli
         .config
         .clone()
-        .unwrap_or_else(sindenrs::config::default_path);
+        .unwrap_or_else(coretrigger::config::default_path);
+    // Someone who opens the app for the first time has no Terminal to set it up from.
+    #[cfg(target_os = "macos")]
+    if as_app && cli.config.is_none() {
+        if let Err(e) = coretrigger::config::adopt_old(&path)
+            .and_then(|_| coretrigger::config::write_starter(&path))
+        {
+            eprintln!("could not write a first configuration to {}: {e}", path.display());
+        }
+    }
     // `config init` must work even when the current file is unparsable.
     let cfg = if matches!(
         cli.cmd,
@@ -658,9 +667,9 @@ fn main() -> Result<()> {
             cmd: ConfigCmd::Init { .. }
         }
     ) {
-        sindenrs::config::Config::default()
+        coretrigger::config::Config::default()
     } else {
-        sindenrs::config::Config::load_or_default(&path)?
+        coretrigger::config::Config::load_or_default(&path)?
     };
     let log = cli.log.clone().unwrap_or_else(|| cfg.global.log.clone());
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
@@ -668,7 +677,7 @@ fn main() -> Result<()> {
     let log_file = as_app
         .then(|| {
             let path = std::env::var_os("HOME")
-                .map(|h| PathBuf::from(h).join("Library/Logs/Sindenrs.log"))?;
+                .map(|h| PathBuf::from(h).join("Library/Logs/CoreTrigger.log"))?;
             std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -697,7 +706,7 @@ fn main() -> Result<()> {
         debug!(path = %ctx.path.display(), "config loaded");
     }
     #[cfg(target_os = "macos")]
-    sindenrs::screens::prefer(ctx.cfg.screen());
+    coretrigger::screens::prefer(ctx.cfg.screen());
     // `run`'s Reload Settings re-reads the config with the same profile selection.
     let profile = cli.profile.clone();
 
@@ -709,14 +718,14 @@ fn main() -> Result<()> {
             no_overlay,
             cursor,
         } => {
-            use sindenrs::control::{Control, Request};
+            use coretrigger::control::{Control, Request};
             let control = std::sync::Arc::new(Control::new());
             let mut ctx = ctx;
             #[cfg(target_os = "macos")]
-            let hub = sindenrs::ui::Hub::new(ctx.path.clone(), control.clone());
+            let hub = coretrigger::ui::Hub::new(ctx.path.clone(), control.clone());
             #[cfg(target_os = "macos")]
             if as_app {
-                sindenrs::ui::open_window();
+                coretrigger::ui::open_window();
             }
             loop {
                 if let Some(c) = cursor {
@@ -730,7 +739,7 @@ fn main() -> Result<()> {
                     ctx.display.overlay
                 };
                 #[cfg(target_os = "macos")]
-                sindenrs::screens::prefer(ctx.cfg.screen());
+                coretrigger::screens::prefer(ctx.cfg.screen());
                 run_all(
                     &ctx,
                     overlay_on,
@@ -772,7 +781,7 @@ fn main() -> Result<()> {
                     Request::Reload => {}
                 }
                 // Back to `run` on fresh settings (calibration may have changed them too).
-                match sindenrs::config::Config::load_or_default(&ctx.path) {
+                match coretrigger::config::Config::load_or_default(&ctx.path) {
                     Ok(cfg) => match cfg.display_for(profile.as_deref()) {
                         Ok(display) => {
                             info!("configuration reloaded from {}", ctx.path.display());
@@ -799,17 +808,17 @@ fn main() -> Result<()> {
                     .split_once('x')
                     .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
                     .ok_or_else(|| anyhow!("--resolution wants WIDTHxHEIGHT, e.g. 1280x960"))?;
-                sindenrs::overlay::artwork::export(&dir, &name, w, h, frac)?;
+                coretrigger::overlay::artwork::export(&dir, &name, w, h, frac)?;
                 println!("wrote {}", dir.join(&name).display());
                 return Ok(());
             }
-            let scene = Arc::new(Mutex::new(sindenrs::overlay::Scene {
+            let scene = Arc::new(Mutex::new(coretrigger::overlay::Scene {
                 plain: ctx.display.plain_border(),
-                ..sindenrs::overlay::Scene::border_only(frac)
+                ..coretrigger::overlay::Scene::border_only(frac)
             }));
             let stop = Arc::new(AtomicBool::new(false));
             on_ctrl_c(&stop)?;
-            sindenrs::overlay::run(scene, stop, ctx.display.overlay_aspect())
+            coretrigger::overlay::run(scene, stop, ctx.display.overlay_aspect())
         }
         Cmd::Calibrate(a) => calibrate(&ctx, *a).map(|_| ()),
         Cmd::Gun { cmd } => gun(&ctx, AnyGunCmd::User(cmd)),
@@ -864,7 +873,7 @@ fn config_cmd(ctx: &Ctx, cmd: ConfigCmd) -> Result<()> {
             // One [guns.<id>] table per attached gun, keyed by unique id, so the file
             // survives port renumbering and two guns of the same colour.
             let guns = discovery::find_guns()?;
-            let mut cfg = sindenrs::config::Config::default();
+            let mut cfg = coretrigger::config::Config::default();
             for (i, g) in guns.iter().enumerate() {
                 let port = g.port.to_string_lossy().into_owned();
                 if let Ok(mut gun) = connect(&port, ctx.cfg.global.auto_recover) {
@@ -879,7 +888,7 @@ fn config_cmd(ctx: &Ctx, cmd: ConfigCmd) -> Result<()> {
                 }
             }
             let n_guns = cfg.guns.len();
-            let text = format!("{}{}", sindenrs::config::example_header(), cfg.to_toml());
+            let text = format!("{}{}", coretrigger::config::example_header(), cfg.to_toml());
             std::fs::write(&ctx.path, text)?;
             println!(
                 "wrote {} ({} gun{} detected)",
@@ -891,7 +900,7 @@ fn config_cmd(ctx: &Ctx, cmd: ConfigCmd) -> Result<()> {
         }
         ConfigCmd::Show { defaults } => {
             let mut c = if defaults {
-                sindenrs::config::Config::default()
+                coretrigger::config::Config::default()
             } else {
                 ctx.cfg.clone()
             };
@@ -917,7 +926,7 @@ fn config_cmd(ctx: &Ctx, cmd: ConfigCmd) -> Result<()> {
 }
 
 /// The settings for an attached gun: `[gun]` plus its `[guns.<id>]` overrides.
-fn gun_config_for(cfg: &sindenrs::config::Config, id: Option<&str>) -> sindenrs::config::GunConfig {
+fn gun_config_for(cfg: &coretrigger::config::Config, id: Option<&str>) -> coretrigger::config::GunConfig {
     cfg.gun_for(id).unwrap_or_else(|e| {
         warn!("{e}; using the [gun] defaults");
         cfg.gun_for(None).unwrap_or_default()
@@ -1020,7 +1029,7 @@ fn select_port(ctx: &Ctx) -> Result<String> {
             return Ok(g.port.to_string_lossy().into_owned());
         }
         if sel.starts_with('/') {
-            bail!("{sel} is not an attached gun's serial port (see `sindenrs list`)");
+            bail!("{sel} is not an attached gun's serial port (see `coretrigger list`)");
         }
         let want_id = ctx
             .cfg
@@ -1039,13 +1048,13 @@ fn select_port(ctx: &Ctx) -> Result<String> {
                 return Ok(port);
             }
         }
-        bail!("no attached gun is {sel:?} (see `sindenrs list`)");
+        bail!("no attached gun is {sel:?} (see `coretrigger list`)");
     }
     match guns.as_slice() {
         [] => bail!("no gun attached"),
         [g] => Ok(g.port.to_string_lossy().into_owned()),
         many => bail!(
-            "{} guns attached; say which with --gun <name|id|port> (see `sindenrs list`)",
+            "{} guns attached; say which with --gun <name|id|port> (see `coretrigger list`)",
             many.len()
         ),
     }
@@ -1067,7 +1076,7 @@ fn camera_for_port(port: &str) -> Result<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn camera(cmd: CameraCmd) -> Result<()> {
-    use sindenrs::camera::v4l2::{control_name, Device};
+    use coretrigger::camera::v4l2::{control_name, Device};
 
     match cmd {
         CameraCmd::Info { device } => {
@@ -1198,7 +1207,7 @@ fn camera(cmd: CameraCmd) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn apply_settings(dev: &sindenrs::camera::v4l2::Device, s: &CameraSettings) -> Result<()> {
+fn apply_settings(dev: &coretrigger::camera::v4l2::Device, s: &CameraSettings) -> Result<()> {
     let fmt = dev.set_format(s.width, s.height, s.format.into())?;
     info!(
         "format {}x{} {} sizeimage={}",
@@ -1336,7 +1345,7 @@ fn fmt_ms(d: Duration) -> String {
 #[cfg(target_os = "linux")]
 #[allow(clippy::too_many_arguments)]
 fn run_capture(
-    dev: &sindenrs::camera::v4l2::Device,
+    dev: &coretrigger::camera::v4l2::Device,
     buffers: u32,
     frames: u32,
     drain: bool,
@@ -1345,7 +1354,7 @@ fn run_capture(
     out: Option<&std::path::Path>,
     save_every: u32,
 ) -> Result<CaptureStats> {
-    use sindenrs::vision::luma;
+    use coretrigger::vision::luma;
 
     let fmt = dev.get_format()?;
     let mut stream = dev.start_stream(buffers)?;
@@ -1441,9 +1450,9 @@ fn run_capture(
 /// controls and `capture` applies them; format, frame rate and buffer options do not apply.
 #[cfg(target_os = "macos")]
 fn camera(cmd: CameraCmd) -> Result<()> {
-    use sindenrs::camera::avfoundation::Device;
-    use sindenrs::camera::uvc::{self, iokit::Controls};
-    use sindenrs::vision::luma;
+    use coretrigger::camera::avfoundation::Device;
+    use coretrigger::camera::uvc::{self, iokit::Controls};
+    use coretrigger::vision::luma;
 
     let open_controls = |id: &Path| {
         Controls::open(id).with_context(|| format!("opening camera controls of {}", id.display()))
@@ -1601,7 +1610,7 @@ fn connect(port: &str, allow_reset: bool) -> Result<Gun> {
         Ok(_) => Ok(gun),
         Err(e)
             if allow_reset
-                && (looks_wedged(&e) || matches!(e, sindenrs::gun::GunError::GunAuthFailed)) =>
+                && (looks_wedged(&e) || matches!(e, coretrigger::gun::GunError::GunAuthFailed)) =>
         {
             // Cheapest fix first: satisfy a pending 32-byte read, no re-enumeration.
             if gun.unwedge().is_ok() {
@@ -1639,7 +1648,7 @@ fn open_with_retry(port: &str) -> Result<Gun> {
     for _ in 0..20 {
         match Gun::open(port) {
             Ok(g) => return Ok(g),
-            Err(sindenrs::gun::GunError::Serial(e)) if e.kind() == serialport_kind_permission() => {
+            Err(coretrigger::gun::GunError::Serial(e)) if e.kind() == serialport_kind_permission() => {
                 std::thread::sleep(Duration::from_millis(250));
             }
             Err(e) => return Err(e).with_context(|| format!("re-opening {port}")),
@@ -1656,8 +1665,8 @@ fn serialport_kind_permission() -> serialport::ErrorKind {
 /// our bytes still queued, the kernel's write queue already full so the write times out, or
 /// (when it still accepts packets) a mismatched hash because it consumed our packet as the
 /// stale payload — that last one is matched separately at the call site.
-fn looks_wedged(e: &sindenrs::gun::GunError) -> bool {
-    use sindenrs::gun::GunError;
+fn looks_wedged(e: &coretrigger::gun::GunError) -> bool {
+    use coretrigger::gun::GunError;
     match e {
         GunError::Timeout { got: 0, .. } | GunError::NotReading { .. } => true,
         GunError::Io(io) => io.kind() == std::io::ErrorKind::TimedOut,
@@ -1682,7 +1691,7 @@ fn reset_port(port: &str) -> Result<()> {
         .iter()
         .find(|g| g.port.to_string_lossy() == port)
         .map(|g| g.usb_path.clone());
-    sindenrs::gun::bootloader_touch(port).with_context(|| format!("1200-baud touch on {port}"))?;
+    coretrigger::gun::bootloader_touch(port).with_context(|| format!("1200-baud touch on {port}"))?;
     // Wait for it to go away (bootloader) and come back as a gun.
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut seen_gone = false;
@@ -1708,7 +1717,7 @@ fn reset_port(port: &str) -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn power_cycle_port(port: &str) -> Result<()> {
-    use sindenrs::usb;
+    use coretrigger::usb;
     let guns = discovery::find_guns()?;
     let dev = guns
         .iter()
@@ -1730,7 +1739,7 @@ fn power_cycle_port(port: &str) -> Result<()> {
 
 #[cfg(not(target_os = "linux"))]
 fn power_cycle_port(_port: &str) -> Result<()> {
-    Err(sindenrs::usb::power_cycle_unsupported().into())
+    Err(coretrigger::usb::power_cycle_unsupported().into())
 }
 
 fn gun(ctx: &Ctx, cmd: AnyGunCmd) -> Result<()> {
@@ -1760,7 +1769,7 @@ fn gun(ctx: &Ctx, cmd: AnyGunCmd) -> Result<()> {
                 for (i, t) in parts.iter().skip(1).take(4).enumerate() {
                     p[i] = parse(t)?;
                 }
-                gun.send(sindenrs::protocol::Frame::new(c, p))?;
+                gun.send(coretrigger::protocol::Frame::new(c, p))?;
                 std::thread::sleep(Duration::from_millis(gap_ms));
                 let reply = gun.read_available()?;
                 println!(
@@ -1794,7 +1803,7 @@ fn gun(ctx: &Ctx, cmd: AnyGunCmd) -> Result<()> {
             let mut gun = connect(&port, recover)?;
             gun.discard_input()?;
             let t0 = Instant::now();
-            gun.send(sindenrs::protocol::Frame::new(c, p))?;
+            gun.send(coretrigger::protocol::Frame::new(c, p))?;
             let mut got = Vec::new();
             let mut first: Option<Duration> = None;
             let mut last = t0;
@@ -2073,8 +2082,8 @@ fn gun(ctx: &Ctx, cmd: AnyGunCmd) -> Result<()> {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn track(ctx: &Ctx, a: TrackArgs) -> Result<()> {
-    let _activity = sindenrs::activity::begin("tracking the Sinden Lightgun");
-    use sindenrs::runtime::{run_tracker, Status, TrackerOptions};
+    let _activity = coretrigger::activity::begin("tracking the Sinden Lightgun");
+    use coretrigger::runtime::{run_tracker, Status, TrackerOptions};
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
 
@@ -2098,12 +2107,12 @@ fn track(ctx: &Ctx, a: TrackArgs) -> Result<()> {
         // See supervise_guns: a synthesised macOS cursor makes the clicks itself.
         #[cfg(target_os = "macos")]
         if a.mask_buttons
-            .unwrap_or(cursor == sindenrs::config::CursorDriver::Driver)
+            .unwrap_or(cursor == coretrigger::config::CursorDriver::Driver)
         {
             gc.buttons.mask_synthesised();
         }
         if !camera_first {
-            eeprom_cal = sindenrs::runtime::prepare_gun(&mut g, &gc, ctx.cfg.recoil_gap())?;
+            eeprom_cal = coretrigger::runtime::prepare_gun(&mut g, &gc, ctx.cfg.recoil_gap())?;
             info!(
                 "gun \"{}\" streaming (joystick={}, recoil={})",
                 gc.name, gc.joystick, gc.recoil.enabled
@@ -2120,9 +2129,9 @@ fn track(ctx: &Ctx, a: TrackArgs) -> Result<()> {
     let cs = camera_settings_from(&display, &a.settings);
     if let Some(e) = &cs.exposure {
         display.exposure = if e == "auto" {
-            sindenrs::config::Exposure::Auto(sindenrs::config::AutoWord::Auto)
+            coretrigger::config::Exposure::Auto(coretrigger::config::AutoWord::Auto)
         } else {
-            sindenrs::config::Exposure::Manual(
+            coretrigger::config::Exposure::Manual(
                 e.parse().with_context(|| format!("bad --exposure {e:?}"))?,
             )
         };
@@ -2152,7 +2161,7 @@ fn track(ctx: &Ctx, a: TrackArgs) -> Result<()> {
         per_frame: a.per_frame,
         report_every: Some(Duration::from_secs(1)),
         // Diagnostics: aim is reported, not steering a cursor over a letterboxed border.
-        aim_map: sindenrs::runtime::AimMap::default(),
+        aim_map: coretrigger::runtime::AimMap::default(),
         cursor,
         heartbeat: a.heartbeat,
         prepare_after_camera: camera_first.then(|| ctx.cfg.recoil_gap()),
@@ -2191,14 +2200,14 @@ fn track(ctx: &Ctx, a: TrackArgs) -> Result<()> {
 fn track_with_preview(
     name: String,
     camera: PathBuf,
-    gun: Option<(Gun, sindenrs::config::GunConfig)>,
-    mut opts: sindenrs::runtime::TrackerOptions,
-    status: std::sync::Arc<std::sync::Mutex<sindenrs::runtime::Status>>,
+    gun: Option<(Gun, coretrigger::config::GunConfig)>,
+    mut opts: coretrigger::runtime::TrackerOptions,
+    status: std::sync::Arc<std::sync::Mutex<coretrigger::runtime::Status>>,
     border_frac: f64,
 ) -> Result<()> {
-    use sindenrs::preview::{self, Shared};
-    use sindenrs::protocol::event::Event;
-    use sindenrs::runtime::{run_tracker_with, Flow, Sample};
+    use coretrigger::preview::{self, Shared};
+    use coretrigger::protocol::event::Event;
+    use coretrigger::runtime::{run_tracker_with, Flow, Sample};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -2278,9 +2287,9 @@ fn track_with_preview(
 fn track_with_preview(
     _name: String,
     _camera: PathBuf,
-    _gun: Option<(Gun, sindenrs::config::GunConfig)>,
-    _opts: sindenrs::runtime::TrackerOptions,
-    _status: std::sync::Arc<std::sync::Mutex<sindenrs::runtime::Status>>,
+    _gun: Option<(Gun, coretrigger::config::GunConfig)>,
+    _opts: coretrigger::runtime::TrackerOptions,
+    _status: std::sync::Arc<std::sync::Mutex<coretrigger::runtime::Status>>,
     _border_frac: f64,
 ) -> Result<()> {
     bail!("--preview is only available on macOS so far")
@@ -2306,13 +2315,13 @@ fn process_alive(pid: i32) -> bool {
 fn run_all(
     ctx: &Ctx,
     overlay: bool,
-    control: &std::sync::Arc<sindenrs::control::Control>,
-    #[cfg(target_os = "macos")] hub: &std::sync::Arc<sindenrs::ui::Hub>,
+    control: &std::sync::Arc<coretrigger::control::Control>,
+    #[cfg(target_os = "macos")] hub: &std::sync::Arc<coretrigger::ui::Hub>,
 ) -> Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
-    // One `run` per user on macOS: opening Sindenrs.app again (or a second `run`) would fight
+    // One `run` per user on macOS: opening CoreTrigger.app again (or a second `run`) would fight
     // the first for the cameras and draw a second border. The lock goes with the process —
     // except when a wedged gun blocks the holder's serial close in the kernel: the process
     // hangs mid-exit holding the flock, and every relaunch would fail until a replug. So the
@@ -2322,7 +2331,7 @@ fn run_all(
     #[cfg(target_os = "macos")]
     let _single = {
         use std::io::Write as _;
-        let path = std::env::temp_dir().join("sindenrs-run.lock");
+        let path = std::env::temp_dir().join("coretrigger-run.lock");
         let lock = |path: &std::path::Path| -> Result<Option<std::fs::File>> {
             let mut f = std::fs::OpenOptions::new()
                 .read(true)
@@ -2345,17 +2354,17 @@ fn run_all(
                     .ok()
                     .and_then(|s| s.trim().parse::<i32>().ok());
                 if holder.is_none_or(|pid| !process_alive(pid)) {
-                    warn!("a previous sindenrs is gone or stuck exiting; retiring its run lock");
+                    warn!("a previous coretrigger is gone or stuck exiting; retiring its run lock");
                     let _ = std::fs::remove_file(&path);
                     match lock(&path)? {
                         Some(f) => f,
                         None => {
-                            info!("sindenrs is already running; quit it from its menu bar item or with ⌃⌥⌘Q");
+                            info!("coretrigger is already running; quit it from its menu bar item or with ⌃⌥⌘Q");
                             return Ok(());
                         }
                     }
                 } else {
-                    info!("sindenrs is already running; quit it from its menu bar item or with ⌃⌥⌘Q");
+                    info!("coretrigger is already running; quit it from its menu bar item or with ⌃⌥⌘Q");
                     return Ok(());
                 }
             }
@@ -2364,7 +2373,7 @@ fn run_all(
     };
     // Keep the trackers responsive while a game loads the machine (no App Nap, no timer
     // coalescing): see `activity`.
-    let _activity = sindenrs::activity::begin("tracking the Sinden Lightgun");
+    let _activity = coretrigger::activity::begin("tracking the Sinden Lightgun");
 
     let stop = Arc::new(AtomicBool::new(false));
     on_ctrl_c(&stop)?;
@@ -2372,9 +2381,9 @@ fn run_all(
     // The border the guns track. Its window is shaped to the border and takes no input, so
     // it can sit above a running game; if there is no display, tracking still runs (the
     // border may be coming from MAME artwork).
-    let scene = Arc::new(Mutex::new(sindenrs::overlay::Scene {
+    let scene = Arc::new(Mutex::new(coretrigger::overlay::Scene {
         plain: ctx.display.plain_border(),
-        ..sindenrs::overlay::Scene::border_only(ctx.display.border_thickness / 100.0)
+        ..coretrigger::overlay::Scene::border_only(ctx.display.border_thickness / 100.0)
     }));
 
     // AppKit lives on the main thread, so on macOS it takes it (for the overlay, and for the
@@ -2385,17 +2394,17 @@ fn run_all(
     #[allow(clippy::needless_return)]
     {
         // Settle which display this session uses before the trackers need to know.
-        match sindenrs::screens::resolve() {
+        match coretrigger::screens::resolve() {
             Ok(name) => info!("playing on {name}"),
             Err(e) => warn!("display: {e:#}"),
         }
         let status = Arc::new(Mutex::new(Vec::new()));
-        let live = Arc::new(Mutex::new(sindenrs::preview::Live::default()));
+        let live = Arc::new(Mutex::new(coretrigger::preview::Live::default()));
         // Where the letterboxed overlay will sit, so positions sent to the gun (whose
         // pointer spans the whole screen) land where the gun points. With the overlay off
         // something else draws the border, presumably over the whole screen: identity.
         let aim_map = if overlay {
-            sindenrs::overlay::aim_map(ctx.display.overlay_aspect())
+            coretrigger::overlay::aim_map(ctx.display.overlay_aspect())
                 .inspect(|m| {
                     info!(
                         "overlay (aspect {:.3}, 0 = whole display): {:.1}% x {:.1}% of the screen at ({:.1}%, {:.1}%)",
@@ -2409,10 +2418,10 @@ fn run_all(
                 .inspect_err(|e| warn!("overlay placement: {e:#}; sending positions unmapped"))
                 .unwrap_or_default()
         } else {
-            sindenrs::runtime::AimMap::default()
+            coretrigger::runtime::AimMap::default()
         };
         let entries = Arc::new(Mutex::new(GunList::default()));
-        hub.begin(sindenrs::ui::Session {
+        hub.begin(coretrigger::ui::Session {
             stop: stop.clone(),
             scene: scene.clone(),
             live: live.clone(),
@@ -2423,7 +2432,7 @@ fn run_all(
             let guns = sc.spawn(|| {
                 supervise_guns(ctx, &stop, Some(&status), Some(&live), Some(&entries), aim_map)
             });
-            let menu = sindenrs::menubar::MenuBar::install(
+            let menu = coretrigger::menubar::MenuBar::install(
                 stop.clone(),
                 scene.clone(),
                 status.clone(),
@@ -2435,18 +2444,18 @@ fn run_all(
             .inspect_err(|e| warn!("menu bar: {e:#}"))
             .ok();
             // Reticles and camera views, off until switched on (⌃⌥C, ⌃⌥P or the menu).
-            let hud = sindenrs::preview::hud::open(live.clone(), aim_map)
+            let hud = coretrigger::preview::hud::open(live.clone(), aim_map)
                 .inspect_err(|e| warn!("heads-up display: {e:#}"))
                 .ok();
             let shown = if overlay {
-                sindenrs::overlay::run_until(scene, &stop, ctx.display.overlay_aspect())
+                coretrigger::overlay::run_until(scene, &stop, ctx.display.overlay_aspect())
                     .inspect_err(|e| warn!("overlay: {e:#}; tracking continues without it"))
                     .is_ok()
             } else {
                 false
             };
             if !shown && !stop.load(Ordering::Relaxed) {
-                if let Err(e) = sindenrs::menubar::pump_until(&stop) {
+                if let Err(e) = coretrigger::menubar::pump_until(&stop) {
                     warn!("event loop: {e:#}");
                 }
             }
@@ -2454,7 +2463,7 @@ fn run_all(
             drop(menu);
             // Turn the event loop while the guns wind down, so the windows just dropped
             // actually leave the screen instead of freezing there behind the join.
-            if let Err(e) = sindenrs::menubar::pump_while(|| !guns.is_finished()) {
+            if let Err(e) = coretrigger::menubar::pump_while(|| !guns.is_finished()) {
                 warn!("event loop: {e:#}");
             }
             guns.join()
@@ -2474,13 +2483,13 @@ fn run_all(
             std::thread::Builder::new()
                 .name("overlay".into())
                 .spawn(move || {
-                    if let Err(e) = sindenrs::overlay::run_until(scene, &stop, aspect) {
+                    if let Err(e) = coretrigger::overlay::run_until(scene, &stop, aspect) {
                         warn!("overlay: {e:#}; tracking continues without it");
                     }
                 })
         });
 
-        let r = supervise_guns(ctx, &stop, None, None, None, sindenrs::runtime::AimMap::default());
+        let r = supervise_guns(ctx, &stop, None, None, None, coretrigger::runtime::AimMap::default());
         if let Some(Ok(t)) = overlay_thread {
             let _ = t.join();
         }
@@ -2497,12 +2506,12 @@ fn supervise_guns(
     ctx: &Ctx,
     stop: &std::sync::Arc<std::sync::atomic::AtomicBool>,
     status_out: Option<&std::sync::Mutex<Vec<String>>>,
-    live: Option<&std::sync::Arc<std::sync::Mutex<sindenrs::preview::Live>>>,
+    live: Option<&std::sync::Arc<std::sync::Mutex<coretrigger::preview::Live>>>,
     entries: Option<&std::sync::Mutex<GunList>>,
-    aim_map: sindenrs::runtime::AimMap,
+    aim_map: coretrigger::runtime::AimMap,
 ) -> Result<()> {
-    use sindenrs::preview::Live;
-    use sindenrs::runtime::{run_tracker_with, Flow, Status, TrackerOptions};
+    use coretrigger::preview::Live;
+    use coretrigger::runtime::{run_tracker_with, Flow, Status, TrackerOptions};
     use std::collections::HashMap;
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
@@ -2580,10 +2589,10 @@ fn supervise_guns(
             // A synthesised macOS cursor makes the mouse clicks itself, so keep the gun's HID
             // mouse from firing them (its stale position would snap the cursor to a corner).
             #[cfg(target_os = "macos")]
-            if ctx.cfg.global.cursor == sindenrs::config::CursorDriver::Driver {
+            if ctx.cfg.global.cursor == coretrigger::config::CursorDriver::Driver {
                 gc.buttons.mask_synthesised();
             }
-            let cal = match sindenrs::runtime::prepare_gun(&mut gun, &gc, ctx.cfg.recoil_gap()) {
+            let cal = match coretrigger::runtime::prepare_gun(&mut gun, &gc, ctx.cfg.recoil_gap()) {
                 Ok(c) => c,
                 Err(e) => {
                     warn!("{port}: {e:#}; retrying in {}s", retry.as_secs());
@@ -2613,7 +2622,7 @@ fn supervise_guns(
                 buffers: 4,
                 frames: 0,
                 // Diagnostics: what the camera saw in the first 30 seconds of play.
-                record: std::env::var_os("SINDENRS_RECORD").map(PathBuf::from),
+                record: std::env::var_os("CORETRIGGER_RECORD").map(PathBuf::from),
                 record_frames: Some(1800),
                 per_frame: false,
                 report_every: None,
@@ -2753,7 +2762,7 @@ fn supervise_guns(
 fn run_all(
     _ctx: &Ctx,
     _overlay: bool,
-    _control: &std::sync::Arc<sindenrs::control::Control>,
+    _control: &std::sync::Arc<coretrigger::control::Control>,
 ) -> Result<()> {
     bail!("the runtime needs the camera backend, which is not implemented on this platform yet")
 }
@@ -2764,15 +2773,15 @@ fn track(_ctx: &Ctx, _a: TrackArgs) -> Result<()> {
 }
 
 /// Enter the bootloader through the 1200-baud touch and open its CDC port.
-fn open_bootloader(port: &str) -> Result<sindenrs::firmware::Bootloader> {
-    use sindenrs::firmware::{Bootloader, BOOTLOADER_PID, BOOTLOADER_VID};
+fn open_bootloader(port: &str) -> Result<coretrigger::firmware::Bootloader> {
+    use coretrigger::firmware::{Bootloader, BOOTLOADER_PID, BOOTLOADER_VID};
     // Already in the bootloader? (e.g. a previous attempt was interrupted)
     let existing = discovery::find_ttys_by_ids(BOOTLOADER_VID, BOOTLOADER_PID)?;
     let bl_port = if let Some(p) = existing.first() {
         info!("bootloader already present at {}", p.display());
         p.to_string_lossy().into_owned()
     } else {
-        sindenrs::gun::bootloader_touch(port)
+        coretrigger::gun::bootloader_touch(port)
             .with_context(|| format!("1200-baud touch on {port}"))?;
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
@@ -2820,12 +2829,12 @@ fn wait_for_gun_back(port: &str) -> Result<()> {
     bail!("gun did not re-enumerate after leaving the bootloader")
 }
 
-fn save_image(path: &Path, img: &sindenrs::firmware::Image) -> Result<()> {
+fn save_image(path: &Path, img: &coretrigger::firmware::Image) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     if path.extension().is_some_and(|e| e == "bin") {
-        std::fs::write(path, img.flat(0, sindenrs::firmware::FLASH_SIZE))?;
+        std::fs::write(path, img.flat(0, coretrigger::firmware::FLASH_SIZE))?;
     } else {
         std::fs::write(path, img.to_intel_hex())?;
     }
@@ -2833,7 +2842,7 @@ fn save_image(path: &Path, img: &sindenrs::firmware::Image) -> Result<()> {
 }
 
 fn firmware(port: &str, cmd: FirmwareCmd) -> Result<()> {
-    use sindenrs::firmware::{Image, BOOT_START, FLASH_SIZE, PAGE_SIZE};
+    use coretrigger::firmware::{Image, BOOT_START, FLASH_SIZE, PAGE_SIZE};
     match cmd {
         FirmwareCmd::Info { image } => {
             let img = Image::load(&image)?;
@@ -2857,7 +2866,7 @@ fn firmware(port: &str, cmd: FirmwareCmd) -> Result<()> {
             match img.usb_ids() {
                 Some((vid, pid)) => println!(
                     "embedded USB id {vid:04x}:{pid:04x} ({})",
-                    sindenrs::ids::GunVariant::from_pid(pid)
+                    coretrigger::ids::GunVariant::from_pid(pid)
                         .map_or("unknown variant", |v| v.name())
                 ),
                 None => println!("no USB device descriptor found in image"),
@@ -2866,7 +2875,7 @@ fn firmware(port: &str, cmd: FirmwareCmd) -> Result<()> {
         }
         FirmwareCmd::Backup { out } => {
             let out = out.unwrap_or_else(|| {
-                sindenrs::config::default_data_dir()
+                coretrigger::config::default_data_dir()
                     .join("firmware")
                     .join(format!("backup-{}.hex", chrono_like_stamp()))
             });
@@ -2914,7 +2923,7 @@ fn firmware(port: &str, cmd: FirmwareCmd) -> Result<()> {
                 app_end,
                 app_end / PAGE_SIZE
             );
-            let backup = sindenrs::config::default_data_dir()
+            let backup = coretrigger::config::default_data_dir()
                 .join("firmware")
                 .join(format!("backup-{}-before-flash.hex", chrono_like_stamp()));
             let mut bl = open_bootloader(port)?;
@@ -2958,7 +2967,7 @@ fn firmware(port: &str, cmd: FirmwareCmd) -> Result<()> {
             for (i, (w, r)) in wanted.iter().zip(&back).enumerate() {
                 if w != r {
                     bl.leave_programming()?;
-                    bail!(sindenrs::firmware::FirmwareError::Verify {
+                    bail!(coretrigger::firmware::FirmwareError::Verify {
                         addr: u32::try_from(i).unwrap_or(u32::MAX),
                         expected: *w,
                         got: *r
@@ -3093,11 +3102,11 @@ mod bore_tests {
 
 /// Detection over recorded frames, with an optional lens fit.
 fn replay(ctx: &Ctx, a: &ReplayArgs) -> Result<()> {
-    use sindenrs::vision::acquire::{acquire, edge_segments, flip_luma, solve, AcquireParams};
-    use sindenrs::vision::code::Side;
-    use sindenrs::vision::lens::Lens;
-    use sindenrs::vision::lensfit::{fit_k1, score, FitFrame};
-    use sindenrs::vision::luma::frame_to_luma;
+    use coretrigger::vision::acquire::{acquire, edge_segments, flip_luma, solve, AcquireParams};
+    use coretrigger::vision::code::Side;
+    use coretrigger::vision::lens::Lens;
+    use coretrigger::vision::lensfit::{fit_k1, score, FitFrame};
+    use coretrigger::vision::luma::frame_to_luma;
 
     let flip = flip_from_config(ctx.display.flip);
     let mut params = AcquireParams {
@@ -3305,21 +3314,22 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 /// The image transform the tracker applies, from the display profile.
-fn flip_from_config(f: sindenrs::config::Flip) -> sindenrs::vision::acquire::Flip {
-    use sindenrs::config::Flip as C;
-    use sindenrs::vision::acquire::Flip as V;
+fn flip_from_config(f: coretrigger::config::Flip) -> coretrigger::vision::acquire::Flip {
+    use coretrigger::config::Flip as C;
+    use coretrigger::vision::acquire::Flip as V;
     match f {
+        // Recorded frames do not say which camera they came from.
+        C::Auto | C::Both => V::Both,
         C::None => V::None,
         C::Horizontal => V::Horizontal,
         C::Vertical => V::Vertical,
-        C::Both => V::Both,
     }
 }
 
 /// Short tag for a frame's tracking quality, used in debug capture filenames.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn quality_tag(q: sindenrs::overlay::Quality) -> &'static str {
-    use sindenrs::overlay::Quality;
+fn quality_tag(q: coretrigger::overlay::Quality) -> &'static str {
+    use coretrigger::overlay::Quality;
     match q {
         Quality::Good => "ok",
         Quality::Clipped => "clipped",
@@ -3355,10 +3365,10 @@ const PLAIN_CALIBRATION_BORDER: f64 = 0.025;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(clippy::too_many_lines)]
 fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
-    let _activity = sindenrs::activity::begin("calibrating the Sinden Lightgun");
-    use sindenrs::overlay::{Quality, Scene};
-    use sindenrs::protocol::event::Event;
-    use sindenrs::runtime::{run_tracker_with, Flow, Sample, Status, TrackerOptions};
+    let _activity = coretrigger::activity::begin("calibrating the Sinden Lightgun");
+    use coretrigger::overlay::{Quality, Scene};
+    use coretrigger::protocol::event::Event;
+    use coretrigger::runtime::{run_tracker_with, Flow, Sample, Status, TrackerOptions};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -3370,15 +3380,15 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
     let camera = camera_for_port(&port)?;
     // The full-screen gallery would hide the system's camera prompt.
     #[cfg(target_os = "macos")]
-    sindenrs::camera::avfoundation::ensure_access()?;
+    coretrigger::camera::avfoundation::ensure_access()?;
     // The measurements compare aims to targets in border percent; the map only keeps the
     // OS cursor under the gun while the letterboxed overlay is up (macOS).
     #[cfg(target_os = "macos")]
-    let aim_map = sindenrs::overlay::aim_map(ctx.display.overlay_aspect())
+    let aim_map = coretrigger::overlay::aim_map(ctx.display.overlay_aspect())
         .inspect_err(|e| warn!("overlay placement: {e:#}; sending positions unmapped"))
         .unwrap_or_default();
     #[cfg(not(target_os = "macos"))]
-    let aim_map = sindenrs::runtime::AimMap::default();
+    let aim_map = coretrigger::runtime::AimMap::default();
     let opts = TrackerOptions {
         display: ctx.display.clone(),
         threshold: None,
@@ -3424,7 +3434,7 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
     on_ctrl_c(&stop)?;
     // Launched from the menu there is no terminal, so ⌃⌥⌘Q is the way out.
     #[cfg(target_os = "macos")]
-    let _quit_key = sindenrs::menubar::QuitKey::install(stop.clone())
+    let _quit_key = coretrigger::menubar::QuitKey::install(stop.clone())
         .inspect_err(|e| warn!("quit hot key: {e:#}"))
         .ok();
 
@@ -3437,7 +3447,7 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
         Some(p) if p.as_os_str().is_empty() => None,
         Some(p) => Some(p.clone()),
         None => Some(
-            sindenrs::config::default_cache_dir()
+            coretrigger::config::default_cache_dir()
                 .join("aim")
                 .join(chrono_like_stamp()),
         ),
@@ -3469,11 +3479,11 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
             let mut gc = gun_config_for(&cfg, id.as_deref());
             // As in `run`: a synthesised cursor makes the clicks, so the HID mouse must not.
             #[cfg(target_os = "macos")]
-            if cfg.global.cursor == sindenrs::config::CursorDriver::Driver {
+            if cfg.global.cursor == coretrigger::config::CursorDriver::Driver {
                 gc.buttons.mask_synthesised();
             }
             let mut opts = opts;
-            match sindenrs::runtime::prepare_gun(&mut gun, &gc, recoil_gap) {
+            match coretrigger::runtime::prepare_gun(&mut gun, &gc, recoil_gap) {
                 Ok(cal) => {
                     // Measure with the current bore correction applied, as play would.
                     opts.cal_x = opts.cal_x.or(cal.map(|c| c[0]));
@@ -3574,7 +3584,7 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
                     sc.shots += u32::from(pressed);
                     sc.aim = s.aim;
                     sc.quality = quality;
-                    sc.solve = sindenrs::overlay::SolveInfo {
+                    sc.solve = coretrigger::overlay::SolveInfo {
                         sides: s.quad.map_or(0, |q| q.sides),
                         tabs: s.quad.map_or(0, |q| q.tabs),
                         from_lines: s.quad.is_some_and(|q| q.from_lines),
@@ -3722,10 +3732,10 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
     };
 
     #[cfg(target_os = "macos")]
-    let backdrop = sindenrs::overlay::backdrop()
+    let backdrop = coretrigger::overlay::backdrop()
         .inspect_err(|e| warn!("backdrop: {e:#}"))
         .ok();
-    let shown = sindenrs::overlay::run(scene, stop.clone(), ctx.display.overlay_aspect());
+    let shown = coretrigger::overlay::run(scene, stop.clone(), ctx.display.overlay_aspect());
     // Escape closes the window; the measuring thread has to hear of it.
     stop.store(true, Ordering::Relaxed);
     #[cfg(target_os = "macos")]
@@ -3824,12 +3834,13 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
     // whereas a screen-percent trim only holds at the distance it was measured.
     let geom = status
         .lock()
-        .map(|s| (s.aim_pixel, s.frame))
-        .unwrap_or(([0.0; 2], (0, 0)));
-    let (aim_px, (fw, fh)) = geom;
+        .map(|s| (s.aim_pixel, s.frame, s.upright))
+        .unwrap_or(([0.0; 2], (0, 0), false));
+    let (aim_px, (fw, fh), upright) = geom;
     if fw > 0 && fh > 0 {
         let d = &ctx.display;
-        let flip = flip_from_config(d.flip);
+        let (flip, orientation) = d.mounting(upright);
+        let flip = flip_from_config(flip);
         let mut cals = Vec::new();
         for shot in &out.shots {
             let (want, corners) = (targets[shot.target], shot.quad);
@@ -3838,20 +3849,20 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
                 (want[0] - d.offset_x) / d.ratio_x,
                 (want[1] + d.gunsight_y - d.offset_y) / d.ratio_y,
             ];
-            let to_camera = sindenrs::vision::homography::quad_to_quad(
-                &sindenrs::vision::homography::SCREEN_PERCENT,
+            let to_camera = coretrigger::vision::homography::quad_to_quad(
+                &coretrigger::vision::homography::SCREEN_PERCENT,
                 &corners,
             );
             let Some(p_want) = to_camera.apply(raw) else {
                 continue;
             };
             // Where the bore axis should sit, back in unflipped camera pixels.
-            let unflipped = sindenrs::vision::acquire::flip_point(p_want, fw, fh, flip);
+            let unflipped = coretrigger::vision::acquire::flip_point(p_want, fw, fh, flip);
             #[allow(clippy::cast_precision_loss)]
             let (fwf, fhf) = (fw as f64, fh as f64);
             cals.push([
-                (unflipped[0] - fwf / 2.0) * 100.0 / (fwf * d.orientation),
-                (unflipped[1] - fhf / 2.0) * 100.0 / (fhf * d.orientation),
+                (unflipped[0] - fwf / 2.0) * 100.0 / (fwf * orientation),
+                (unflipped[1] - fhf / 2.0) * 100.0 / (fhf * orientation),
             ]);
         }
         // Judged against the shots a full round would have, so stopping early is not enough.
@@ -3894,8 +3905,8 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
             if let Some(id) = to_config.filter(|_| save) {
                 let value = toml::Value::Array(cal.iter().map(|&v| v.into()).collect());
                 let change =
-                    sindenrs::config::Change::new(&["guns", id, "calibration"], value);
-                sindenrs::config::save_values(&ctx.path, &[change])?;
+                    coretrigger::config::Change::new(&["guns", id, "calibration"], value);
+                coretrigger::config::save_values(&ctx.path, &[change])?;
                 summary.saved = true;
                 info!(
                     "bore calibration x {:+.2}%, y {:+.2}% of frame saved in {}",
@@ -3920,7 +3931,7 @@ fn calibrate(ctx: &Ctx, a: CalibrateArgs) -> Result<CalSummary> {
                 }
             } else {
                 println!(
-                    "not saved; to set it by hand: `sindenrs debug write-calibration --x {:.2} --y {:.2}` or `calibration = [{:.2}, {:.2}]` in the config",
+                    "not saved; to set it by hand: `coretrigger debug write-calibration --x {:.2} --y {:.2}` or `calibration = [{:.2}, {:.2}]` in the config",
                     cal[0], cal[1], cal[0], cal[1]
                 );
             }
