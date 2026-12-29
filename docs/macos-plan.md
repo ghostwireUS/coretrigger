@@ -69,19 +69,19 @@ Measurements and decisions are in `docs/macos-notes.md`.
   and keys (`examples/serial_probe.rs`, `tools/macos/`). Camera access needs the binary to run
   as its own app bundle (`tools/macos/run-bundled.sh`).
 
-### Phase 1 — macOS backends for sindenrs (fork) — done
+### Phase 1 — macOS backends for coretrigger (fork) — done
 - `src/discovery.rs` (macOS, behind `cfg`): IOKit enumeration (USB VID/PID, serial path, camera unique ID,
   matching a gun's serial port to its camera).
 - `src/camera/avfoundation`: capture via `objc2` bindings (or a small Swift shim).
 - Camera controls: AVFoundation doesn't expose manual exposure on external UVC cams.
   Plan to send UVC control requests (exposure, brightness, contrast) via IOKit/libusb
   on the control interface. **Highest-risk item** — spike it early.
-- Exit criteria: `sindenrs run` tracks one gun on macOS with a fullscreen border page.
+- Exit criteria: `coretrigger run` tracks one gun on macOS with a fullscreen border page.
 - Result: met. `src/discovery/macos.rs` (IOKit; pairing by USB location), `src/camera/avfoundation.rs`
   (420v luma at 60 fps), `src/camera/uvc.rs` + `uvc/iokit.rs` (UVC controls over the default
   control pipe, working alongside Apple's driver — the high-risk item), and a per-platform
   frame source (`src/camera/source.rs`) that lets the tracking loop run on macOS.
-  `sindenrs run --no-overlay` against a full-screen border page tracked at 60 fps (98% of
+  `coretrigger run --no-overlay` against a full-screen border page tracked at 60 fps (98% of
   frames found) and moved the system cursor with the aim (logged independently); it shuts
   down cleanly on Ctrl-C. `debug track --send --preview` adds a full-screen test page with the
   camera feed, the detector's view, targets, click scoring and an aim marker.
@@ -96,7 +96,7 @@ Measurements and decisions are in `docs/macos-notes.md`.
   **Done:** works as on Linux; measured mean error 1.14% of the screen over a 3x3 grid, and
   the bore it measures matches the gun's stored factory calibration, so nothing was saved.
   Run it with `--no-save`: nothing is written to the gun unless the user asks.
-- Package `sindenrs` as an app with a stable signing identity, so the camera grant survives
+- Package `coretrigger` as an app with a stable signing identity, so the camera grant survives
   rebuilds. **Done:** `tools/macos/bundle.sh` with a self-signed certificate; the grant held
   across different builds. Starting `run` at login is available (`login-item.sh`) but opt-in
   and off by default.
@@ -107,7 +107,7 @@ Measurements and decisions are in `docs/macos-notes.md`.
   (reject a line fitted just outside an edge that already has decoded tabs) is deferred; test
   frames are in `corpus/macos-corners-2026-09-24/` (local, gitignored).
 - Frame age is ~31 ms on macOS against ~16 ms on Linux; measure end to end.
-- `sindenrs list` gives Linux-only advice when a port cannot be opened.
+- `coretrigger list` gives Linux-only advice when a port cannot be opened.
 
 ### Phase 3 — Single-player emulator setup — in progress
 The emulators actually in use: ARMSX2 (Apple-silicon PCSX2 fork), Flycast, Mednafen (Saturn)
@@ -118,7 +118,7 @@ and RPCS3. Working configs go in `docs/macos-emulators.md`.
   Mission; Port A must be *Light Gun* and the game restarted.
 - Mednafen (Saturn): Virtua Gun / Stunner on the mouse.
 - RPCS3 (PS3): GunCon 3 on the mouse; needs the PS3 system software.
-- Supporting pieces, done: `Sindenrs.app` starts `run` when opened, with an icon, a menu bar
+- Supporting pieces, done: `CoreTrigger.app` starts `run` when opened, with an icon, a menu bar
   item (gun status, Show Border, Quit), ⌃⌥B to toggle the border and ⌃⌥⌘Q to quit, and one
   instance at a time; starting at login is opt-in and off.
 - Later: a 4:3 border mode, cycled with ⌃⌥B like the vendor's Alt-B. The tracker already

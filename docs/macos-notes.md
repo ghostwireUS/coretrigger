@@ -1,6 +1,6 @@
 # macOS dev log
 
-Measurements and decisions from porting sindenrs to macOS. The plan is in `macos-plan.md`.
+Measurements and decisions from porting coretrigger to macOS. The plan is in `macos-plan.md`.
 
 ## 2026-09-23 — Phase 0: hardware check
 
@@ -62,7 +62,7 @@ on macOS 27) it is silently denied.
 
 Fix: wrap the binary in an app bundle that declares `NSCameraUsageDescription`, ad-hoc sign it,
 and start it with `open` so LaunchServices makes it its own responsible process. It then gets its
-own entry and prompt. `tools/macos/probe-app.sh` does this for the capture probe; `sindenrs` will
+own entry and prompt. `tools/macos/probe-app.sh` does this for the capture probe; `coretrigger` will
 need the same treatment (a `.app` wrapper, or run from Terminal).
 
 ## 2026-09-23 — Phase 1 spike: UVC exposure control (`tools/macos/uvcctl.c`)
@@ -126,7 +126,7 @@ becomes a Linux-style path (`0x08342000` → `8-3.4.2`), so the existing `siblin
 is reused as is; a camera's `node` is its AVFoundation `uniqueID`, computed from location, VID
 and PID (`0x834100032e49210`), which capture will open. No permissions needed.
 
-`sindenrs list` finds gun, port, camera and pairing, and connects; `debug gun-info` and every
+`coretrigger list` finds gun, port, camera and pairing, and connects; `debug gun-info` and every
 other command that selects a gun through discovery now work on macOS.
 
 ## 2026-09-23 — Phase 1: capture (`src/camera/avfoundation.rs`)
@@ -160,7 +160,7 @@ opened through the USB user-client plug-in on the camera found by its `uniqueID`
 It offers the same `get_control` / `set_control` / `set_manual_exposure` / `set_auto_exposure`
 as the V4L2 device.
 
-- `sindenrs debug camera info` lists every control with range and value (no camera permission
+- `coretrigger debug camera info` lists every control with range and value (no camera permission
   needed; it only talks IOKit). Auto white balance has no GET_MIN/MAX (on/off controls do
   not, per UVC), so only its value is shown.
 - `debug camera capture --exposure {auto,78,19} --contrast 50`, 180 frames each:
@@ -183,7 +183,7 @@ right extension, and `debug replay` reads both. Linux is checked with
 
 Test: the coded border from `border export --resolution 3360x1890`, shown full screen by
 `tools/macos/show_border.swift` (transparent, click-through, screen-saver level: an overlay
-prototype), and `run-bundled.sh --bin target/release/sindenrs -- debug track --frames 2400`.
+prototype), and `run-bundled.sh --bin target/release/coretrigger -- debug track --frames 2400`.
 
 - First run, gun lying rolled ~90° on the desk with a bright window beside the screen: 98%
   found, but the aim alternated between two solutions on near-identical frames. Replay of the
@@ -263,9 +263,9 @@ it must run on the main thread. `run` therefore gives the main thread to the ove
 and supervises the guns on a scoped thread (`supervise_guns`, moved out of `run_all`
 unchanged); Linux keeps the overlay on its own thread.
 
-- `sindenrs border`: window listed on screen (layer 1000, 3360x1890); Ctrl-C closes it and the
+- `coretrigger border`: window listed on screen (layer 1000, 3360x1890); Ctrl-C closes it and the
   process exits.
-- `sindenrs run` (overlay on), 60 s: window up throughout; 3307/3307 frames found at 58-61 fps
+- `coretrigger run` (overlay on), 60 s: window up throughout; 3307/3307 frames found at 58-61 fps
   (6.7 ms mean) against the overlay's own border; the cursor followed the aim (318 moves logged);
   clean exit on Ctrl-C.
 - Checked by eye: the border shows around the whole edge, including over the menu bar and Dock;
@@ -313,9 +313,9 @@ clipped at the frame edge; stepping further back would help the top-middle targe
 
 ## 2026-09-24 — Phase 2: packaging (`tools/macos/bundle.sh`, `login-item.sh`)
 
-`bundle.sh` builds `target/macos/Sindenrs.app` (`dev.sindenrs.sindenrs`, `LSUIElement`, a
-camera usage description, the crate version) and signs it with `$SINDENRS_SIGN_IDENTITY`,
-default "sindenrs_macos_dev": a self-signed Code Signing certificate made once in Keychain Access
+`bundle.sh` builds `target/macos/CoreTrigger.app` (`io.github.ghostwireus.coretrigger`, `LSUIElement`, a
+camera usage description, the crate version) and signs it with `$CORETRIGGER_SIGN_IDENTITY`,
+default "coretrigger_macos_dev": a self-signed Code Signing certificate made once in Keychain Access
 (Certificate Assistant → Create a Certificate, Self-Signed Root, Code Signing). Self-signed
 certificates are untrusted, so `security find-identity -v` hides them, but `codesign` signs
 with them. Without the certificate the app is signed ad hoc, with a warning. The camera grant
@@ -325,11 +325,11 @@ belongs to the app and its signature, so a fixed identity should keep it across 
 Starting at login is opt-in and off: the user does not want the gun running at login, and
 nothing installs the agent automatically. `login-item.sh install` (only when asked) copies the
 app to `~/Applications` and loads a per-user launchd agent
-(`dev.sindenrs.run`) that runs `sindenrs run` at login, restarts it if it exits with an
-error, and logs to `~/Library/Logs/sindenrs.log`; `uninstall` removes the agent.
+(`io.github.ghostwireus.coretrigger.run`) that runs `coretrigger run` at login, restarts it if it exits with an
+error, and logs to `~/Library/Logs/coretrigger.log`; `uninstall` removes the agent.
 
 Checked with the certificate in place: the app's designated requirement is `identifier
-"dev.sindenrs.sindenrs" and certificate leaf = H"…"`, so it no longer depends on the build. A
+"io.github.ghostwireus.coretrigger" and certificate leaf = H"…"`, so it no longer depends on the build. A
 release and a debug build (different CDHashes, `c0bf70…` and `1b19c4…`) both captured
 (`debug camera capture`, ~60 fps) back to back with no permission prompt in between.
 
@@ -342,8 +342,8 @@ release and a debug build (different CDHashes, `c0bf70…` and `1b19c4…`) both
   thread with or without the overlay (`pump_until` when there is none). Checked: ⌃⌥⌘Q quits
   from a full-screen game. The overlay's top band covers the menu bar, so the item is only
   visible with the border hidden (⌥B).
-- **Clickable app**: opened as `Sindenrs.app` with no arguments, the binary runs `run` and logs
-  to `~/Library/Logs/Sindenrs.log`; a lock in the temp dir keeps one `run` per user. An icon
+- **Clickable app**: opened as `CoreTrigger.app` with no arguments, the binary runs `run` and logs
+  to `~/Library/Logs/CoreTrigger.log`; a lock in the temp dir keeps one `run` per user. An icon
   (`make-icon.swift` → `AppIcon.icns`); `install.sh` copies the release app into place.
 - **Overlay fix**: the macOS backend showed the calibration status panel (quality bar, side
   frames) that the scene always draws, because it only cleared black; the X11/Wayland windows
@@ -354,7 +354,7 @@ release and a debug build (different CDHashes, `c0bf70…` and `1b19c4…`) both
   16:9, shooting accurate, border on top. A first attempt at binding looked broken: presses
   land where the gun aims, so aiming away from the ARMSX2 window sent clicks elsewhere (at one
   point to the Dock, with tracking lost and the last aim below the screen).
-- A `sindenrs` crash report (SIGABRT, a release-build panic) from 12:24 that day came from a
+- A `coretrigger` crash report (SIGABRT, a release-build panic) from 12:24 that day came from a
   bare command-line run during the corner-frame analysis, not from `run`; no symbols. Watch
   for a repeat.
 
@@ -469,7 +469,7 @@ the last one has been proven out, and the remaining fault is cornered to a binar
 
 **Permissions (solved).** The grants kept resetting because no code-signing identity existed on
 this machine — every build was ad hoc, and each reinstall produced a "new" app to TCC.
-`tools/macos/make-cert.sh` now creates the self-signed `sindenrs_macos_dev` identity from the
+`tools/macos/make-cert.sh` now creates the self-signed `coretrigger_macos_dev` identity from the
 command line (OpenSSL 3 needs `-legacy` for a PKCS#12 that `security import` accepts); the app's
 designated requirement is stable across rebuilds and the camera grant holds. macOS 27 folds the
 old Accessibility pane into **Privacy & Security → Device Control and Data Access**, and the
@@ -477,7 +477,7 @@ app now prompts its way into that list (`AXIsProcessTrustedWithOptions` with the
 and checks/requests the post-event grant separately (`CGPreflightPostEventAccess` /
 `CGRequestPostEventAccess`), logging both. Gotcha that cost an hour: TCC held **two records per
 service** (one from the ad-hoc era, one from the cert era) and the stale denied one shadowed the
-visible toggle — `tccutil reset Accessibility|PostEvent dev.sindenrs.sindenrs`, then a fresh
+visible toggle — `tccutil reset Accessibility|PostEvent io.github.ghostwireus.coretrigger`, then a fresh
 grant, and the log finally read `event posting granted`. Synthesised events are now posted at
 the Session tap rather than the HID tap.
 
@@ -618,7 +618,7 @@ HID pointer, as the 00:10 entry guessed; at most it is something `Cursor::new` s
 **Two corrections.** Rust's stdout is line-buffered even into a file (a SIGKILLed test program
 kept every `println!` line), so the lost monitor output was not buffering: `run-bundled.sh`
 deleted the previous run's log at the start of the next, and only printed a log once its run
-exited. Each run now keeps its own log under `target/macos/logs/` (`sindenrs.log` links to the
+exited. Each run now keeps its own log under `target/macos/logs/` (`coretrigger.log` links to the
 latest). And `bundle.sh` copied the new binary over the bundle's in place, which kills a
 still-running copy of the app (its code signature goes invalid under it); it replaces the file
 now.
@@ -645,14 +645,14 @@ The overnight bench sequence, run at last: `bench-wedge.sh gun` WEDGED, `gun nor
 WEDGED, and a new `--camera-first` (camera streaming before the gun is brought up) WEDGED. Then
 the baseline the bisect rested on fell over: `debug monitor`, no camera at all, wedged 0.6 s
 into streaming, and kept doing so (6 of 6, gun on a USB extender and direct alike). One run
-with `RUST_LOG=sindenrs=trace` streamed clean, which pointed at timing: the 41 button-map
+with `RUST_LOG=coretrigger=trace` streamed clean, which pointed at timing: the 41 button-map
 frames go out in ~2 ms and the output queue backs up behind the gun's 64-byte CDC endpoint.
 With 2 ms after each frame, `monitor` streamed clean 4 of 4 (600 positions each) and both
 `bench-wedge.sh gun` and `driver` came back CLEAN with the camera in-process. Fixed in
 65e3588. Byte loss in the burst is the likely mechanism (the map's data bytes include 109/110,
 the auth commands that wedge the firmware when they arrive without their payload); not proven.
 
-`sindenrs gun reset` recovers a wedged gun most of the time, which makes bisecting cheap; once
+`coretrigger gun reset` recovers a wedged gun most of the time, which makes bisecting cheap; once
 in a while it leaves the MCU off the bus and only a replug helps. Still to verify by hand:
 buttons and pump in `run` with the gun in use, and whether `cursor = "gun"` should become the
 default now that the HID pointer can be fed.

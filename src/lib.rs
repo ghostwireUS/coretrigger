@@ -1,4 +1,4 @@
-//! sindenrs: a clean-room driver for the Sinden Lightgun.
+//! coretrigger: a clean-room driver for the Sinden Lightgun.
 //!
 //! The crate is split along the lines of the redesign notes:
 //!

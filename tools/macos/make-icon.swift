@@ -1,4 +1,4 @@
-// Draw Sindenrs.app's icon and write tools/macos/AppIcon.icns: a dark rounded square (the
+// Draw CoreTrigger.app's icon and write tools/macos/AppIcon.icns: a dark rounded square (the
 // macOS app-icon grid: an 824-point shape on a 1024 canvas) with the white "scope" crosshair
 // the menu bar item uses and a red centre dot.
 //

@@ -291,6 +291,8 @@ pub struct Status {
     pub frames: u64,
     pub found: u64,
     pub fps: f64,
+    /// The camera board is one that is fitted the right way up.
+    pub upright: bool,
     pub last_aim: Option<[f64; 2]>,
     pub last_quad: Option<[[f64; 2]; 4]>,
     pub clipped: bool,
@@ -350,12 +352,18 @@ pub fn run_tracker_with(
     let d = &opts.display;
     let threshold = opts.threshold.unwrap_or(d.threshold);
     let min_size = opts.min_size.unwrap_or(d.min_size);
-    let orientation = opts.orientation.unwrap_or(d.orientation);
-    let flip = opts.flip.unwrap_or(match d.flip {
+    #[cfg(target_os = "macos")]
+    let upright = crate::discovery::macos::parse_avfoundation_id(&camera.to_string_lossy())
+        .is_some_and(|(_, vid, pid)| crate::ids::is_upright_camera(vid, pid));
+    #[cfg(not(target_os = "macos"))]
+    let upright = false;
+    let (turn, sign) = d.mounting(upright);
+    let orientation = opts.orientation.unwrap_or(sign);
+    let flip = opts.flip.unwrap_or(match turn {
         crate::config::Flip::None => Flip::None,
         crate::config::Flip::Horizontal => Flip::Horizontal,
         crate::config::Flip::Vertical => Flip::Vertical,
-        crate::config::Flip::Both => Flip::Both,
+        crate::config::Flip::Both | crate::config::Flip::Auto => Flip::Both,
     });
     // No gun queries here: by now the gun is streaming (see `prepare_gun`, which read the
     // EEPROM offset for the caller to pass in `opts`); the config's value is the fallback.
@@ -761,6 +769,7 @@ pub fn run_tracker_with(
         });
         if let Ok(mut s) = status.lock() {
             s.aim_pixel = aim_px;
+            s.upright = upright;
             s.frame = (w, h);
             s.name = name.to_owned();
             s.frames = u64::from(n);

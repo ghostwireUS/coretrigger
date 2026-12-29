@@ -6,9 +6,9 @@
 
 use std::time::{Duration, Instant};
 
-use sindenrs::config::GunConfig;
-use sindenrs::protocol::event::Event;
-use sindenrs::protocol::percent_to_axis;
+use coretrigger::config::GunConfig;
+use coretrigger::protocol::event::Event;
+use coretrigger::protocol::percent_to_axis;
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -19,7 +19,7 @@ fn main() -> anyhow::Result<()> {
         .expect("usage: serial_probe <port> [seconds] [--buttons]");
     let seconds: f64 = rest.next().map_or(Ok(10.0), |s| s.parse())?;
 
-    let mut gun = sindenrs::gun::Gun::open(port)?;
+    let mut gun = coretrigger::gun::Gun::open(port)?;
     let t = Instant::now();
     gun.authenticate()?;
     println!("authenticated in {:?}", t.elapsed());

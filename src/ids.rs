@@ -58,6 +58,12 @@ pub const CAMERA_IDS: [(u16, u16); 5] = [
     (0x16d0, 0x1097),
 ];
 
+/// Whether this camera board is fitted the right way up; the others are upside down. Known for the
+/// one gun with a "SindenCamA" that has been tried.
+pub fn is_upright_camera(vid: u16, pid: u16) -> bool {
+    (vid, pid) == (0x16d0, 0x1095)
+}
+
 pub fn is_gun(vid: u16, pid: u16) -> bool {
     vid == GUN_VID && GUN_PIDS.contains(&pid)
 }

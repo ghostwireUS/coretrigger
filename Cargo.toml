@@ -1,9 +1,9 @@
 [package]
-name = "sindenrs"
-version = "0.1.0"
+name = "coretrigger"
+version = "0.2.0-beta.1"
 edition = "2021"
 license = "MIT"
-description = "Clean-room Linux/Windows driver for the Sinden Lightgun"
+description = "Driver for the Sinden Lightgun on Apple silicon Macs (and Linux)"
 readme = "README.md"
 keywords = ["lightgun", "sinden", "v4l2"]
 categories = ["command-line-utilities", "hardware-support"]

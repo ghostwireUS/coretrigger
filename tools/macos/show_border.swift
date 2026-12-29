@@ -1,4 +1,4 @@
-// Show an image (the coded border from `sindenrs border export`) full screen above everything,
+// Show an image (the coded border from `coretrigger border export`) full screen above everything,
 // transparent where the image is and click-through, for tracking tests before the real overlay.
 //
 //   swiftc -O show_border.swift -o show_border && ./show_border border.png [seconds]

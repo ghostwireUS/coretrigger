@@ -4,19 +4,20 @@ The one page to read first. Update it whenever something lands or is confirmed o
 Plans live in [roadmap.md](roadmap.md), emulator setup in [macos-emulators.md](macos-emulators.md),
 and the technical logs in [macos-notes.md](macos-notes.md) and [notes.md](notes.md).
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
 ## Goal
 
 Plug in a Sinden Lightgun, open an app, play: native Mac games, emulators and anything else aimed
-with the mouse. No Terminal, no text files. Installed from a DMG, perhaps sold later.
+with the mouse. No Terminal, no text files. Installed from a DMG.
 
 ## Where the code came from
 
 1. `sindenrs` by Chaz Schlarp: the original Linux driver, in Rust. MIT licence.
 2. `sindenrs-macos` by Tom Britton: the port to Apple silicon Macs (camera, border, pointer, menu
    bar item).
-3. This copy, branch `mac-prototype`, starting from Tom's `933d687`. Local only, never pushed.
+3. This copy, branch `mac-prototype`, starting from Tom's `933d687`. Called Sindenrs until
+   2026-12-29, now CoreTrigger.
 
 ## How it works
 
@@ -25,7 +26,7 @@ driver finds the border it drew on the screen in the camera picture, works out t
 and sends it to the gun, which moves the Mac's pointer there. The trigger is a click; the other
 buttons are clicks or keys. Games just see a mouse.
 
-The settings window is a separate small app inside `Sindenrs.app`. It asks the running driver for
+The settings window is a separate small app inside `CoreTrigger.app`. It asks the running driver for
 everything over a private socket; only the driver writes the settings file.
 
 ## The setup it is tested on
@@ -48,6 +49,9 @@ everything over a private socket; only the driver writes the settings file.
 | 2026-12-28 | Correct the order of the gun's button signals (the pump is second) |
 | 2026-12-28 | Recoil page only when "My gun has recoil" is on |
 | 2026-12-28 | Games: display, border, steadiness and buttons kept per game, and Play (`[games]` in the settings file) |
+| 2026-12-29 | Tracking that copes with reflections, and is three times as quick |
+| 2026-12-29 | Tested so far with PlayStation, Dreamcast and PlayStation 2 games |
+| 2026-12-29 | Renamed CoreTrigger; a DMG; first settings made for a new user; camera direction by its board, or chosen on the Aim page |
 | 2026-12-28 | Play sets DuckStation to the gun each PS1 game takes, and plugs the light gun into Flycast |
 
 ## What has been checked, and how
@@ -84,11 +88,11 @@ everything over a private socket; only the driver writes the settings file.
 1. PS1: a GunCon game such as Point Blank (setup in [macos-emulators.md](macos-emulators.md))
 2. A full calibration from the window, then the external monitor
 3. First-time setup guide: camera permission, display, calibration
-4. Signed app and DMG
+4. App signed and notarised by Apple
 
 ## Tracking rework, 2026-12-28
 
-A calibration on the MacBook stopped at 6 of 9 targets. From where the owner sits the screen fills a
+A calibration on the MacBook stopped at 6 of 9 targets. From the usual seat the screen fills a
 third of the camera's view, so the 1% border is about 1.5 pixels wide; its left side came out as pure
 black and the tracker needed all four.
 

@@ -519,7 +519,7 @@ define_class!(
     /// keyboard, and the gun's side buttons type into whatever does.
     #[unsafe(super(NSWindow, NSResponder, objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "SindenrsCoverWindow"]
+    #[name = "CoreTriggerCoverWindow"]
     struct CoverWindow;
 
     impl CoverWindow {

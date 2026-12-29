@@ -46,8 +46,10 @@ enum Flycast {
 /// touched them.
 func replace(_ file: URL, _ old: String, _ new: String) throws {
     guard new != old else { return }
-    let backup = file.appendingPathExtension("before-sindenrs")
-    if !FileManager.default.fileExists(atPath: backup.path) {
+    let backup = file.appendingPathExtension("before-coretrigger")
+    // Or before it was renamed, when it had another name for the copy.
+    let older = file.appendingPathExtension("before-sindenrs")
+    if ![backup, older].contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
         try FileManager.default.copyItem(at: file, to: backup)
     }
     try new.write(to: file, atomically: true, encoding: .utf8)

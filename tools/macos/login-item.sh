@@ -1,19 +1,19 @@
 #!/bin/sh
-# Opt-in: start `sindenrs run` at login, from ~/Applications/Sindenrs.app, as a per-user
+# Opt-in: start `coretrigger run` at login, from ~/Applications/CoreTrigger.app, as a per-user
 # launchd agent. Off by default: nothing installs this unless you run `install` yourself.
 #
 #   tools/macos/login-item.sh install     copy the app (tools/macos/bundle.sh) and load the agent
 #   tools/macos/login-item.sh uninstall   unload and remove the agent (the app stays)
 #   tools/macos/login-item.sh status
 #
-# launchd restarts `run` if it exits with an error. Output goes to ~/Library/Logs/sindenrs.log.
-# The first start asks for camera access for Sindenrs; a fixed signing identity (see
+# launchd restarts `run` if it exits with an error. Output goes to ~/Library/Logs/coretrigger.log.
+# The first start asks for camera access for CoreTrigger; a fixed signing identity (see
 # bundle.sh) keeps that grant across updates.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-label=dev.sindenrs.run
+label=io.github.ghostwireus.coretrigger.run
 agent="$HOME/Library/LaunchAgents/$label.plist"
-app="$HOME/Applications/Sindenrs.app"
+app="$HOME/Applications/CoreTrigger.app"
 domain="gui/$(id -u)"
 
 case "${1:-}" in
@@ -29,18 +29,18 @@ install)
 <plist version="1.0"><dict>
 <key>Label</key><string>$label</string>
 <key>ProgramArguments</key><array>
-    <string>$app/Contents/MacOS/sindenrs</string>
+    <string>$app/Contents/MacOS/coretrigger</string>
     <string>run</string>
 </array>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ProcessType</key><string>Interactive</string>
-<key>StandardOutPath</key><string>$HOME/Library/Logs/sindenrs.log</string>
-<key>StandardErrorPath</key><string>$HOME/Library/Logs/sindenrs.log</string>
+<key>StandardOutPath</key><string>$HOME/Library/Logs/coretrigger.log</string>
+<key>StandardErrorPath</key><string>$HOME/Library/Logs/coretrigger.log</string>
 </dict></plist>
 PLIST
     launchctl bootstrap "$domain" "$agent"
-    echo "installed $app and started $label; log: ~/Library/Logs/sindenrs.log"
+    echo "installed $app and started $label; log: ~/Library/Logs/coretrigger.log"
     ;;
 uninstall)
     launchctl bootout "$domain/$label" 2>/dev/null || true

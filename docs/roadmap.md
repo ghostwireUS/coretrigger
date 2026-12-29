@@ -12,7 +12,8 @@ else that aims with the mouse. Installed from a DMG. No Terminal, no text files.
 - [x] Calibration covers the screen, hides the moving marker, ignores stray shots, and refuses
       to save when the shots disagree
 - [ ] Confirm on the real gun: camera orientation fix, then a calibration on each display
-- [ ] Detect which way up the camera is, instead of the `flip` setting
+- [x] Know which way up the camera is by its board, or choose on the Aim page
+- [ ] Confirm the camera direction on guns other than a Black one
 - [ ] Measure the lens for this camera (`lens_k1` was fitted on a different one)
 - [ ] Follow a display being unplugged or rearranged while running
 
@@ -30,25 +31,21 @@ A normal Mac window as well as the menu bar item (menu bar > Settings…, or ope
 - [x] Games: Play plugs the right PS1 gun (GunCon or Justifier) into DuckStation
 - [ ] First run: walks through the camera permission, display choice and calibration
 
-Built as a SwiftUI app (`tools/macos/settings`) inside `Sindenrs.app`, on top of the Rust
+Built as a SwiftUI app (`tools/macos/settings`) inside `CoreTrigger.app`, on top of the Rust
 engine, which keeps doing the camera, tracking and gun work. They talk over a private socket
 (`src/ui.rs`). The config file stays underneath as the single source of truth.
 
 ## 3. Games and emulators
 - [x] Flycast (Dreamcast): House of the Dead 2 played on the real gun
 - [x] PS1 with the Justifier: Area 51 on DuckStation played on the real gun
-- [ ] PS1 with the GunCon: Point Blank or Time Crisis
+- [x] PS1 with the GunCon: Time Crisis on DuckStation played on the real gun
 - [ ] PS2: ARMSX2 or PCSX2, GunCon 2 (upstream has it working)
 - One-click setup per emulator: back up its settings, then write the right ones
 - Native Mac games that aim with the mouse
 - Two guns: macOS merges mice into one cursor, so this needs per-emulator work. Later.
 
 ## 4. Easy install
-- App icon, version number, signed and notarised DMG (needs a paid Apple Developer account)
+- [x] App icon, version number, DMG (`tools/macos/package.sh`)
+- [ ] Signed and notarised (needs a paid Apple Developer account)
 - Automatic updates; start at login as an option
 - A stable signature also stops macOS asking for the camera again after each update
-
-## 5. Before charging for it
-- The engine is a fork of MIT-licensed work: selling is allowed, the licence notice must ship
-- "Sinden" is a registered trademark: use our own name, and describe it as working with the gun
-- Worth talking to Sinden Technology, and to the upstream authors, before launch

@@ -121,7 +121,7 @@ struct HomePage: View {
         case .calibrating: return "Shoot the targets on the screen. Escape stops."
         case .running where noPicture:
             return (model.problem.map { "\($0). " } ?? "")
-                + "If this stays, check that Sindenrs may use the camera."
+                + "If this stays, check that CoreTrigger may use the camera."
         case .running where model.gun == nil: return "Plug it in and it is picked up by itself."
         case .running: return "The gun is connected and moves the pointer."
         default: return "This takes a few seconds."
@@ -303,7 +303,15 @@ struct AimPage: View {
                     }
                 }
                 .padding(.vertical, 4)
-            } header: { Text("What the gun sees") }
+                Picker("Camera is fitted", selection: Binding(
+                    get: { model.display["flip"] as? String ?? "auto" }, set: { model.saveCameraFlip($0) })) {
+                        Text("Automatic").tag("auto")
+                        Text("The right way up").tag("none")
+                        Text("Upside down").tag("both")
+                }
+            } header: { Text("What the gun sees") } footer: {
+                Text("If the picture is upside down, choose the other way here, then calibrate.")
+            }
 
             Section {
                 HStack {

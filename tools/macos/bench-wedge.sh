@@ -43,7 +43,7 @@ if [ -n "${SINDEN_CAMERA:-}" ]; then set -- "$@" --device "$SINDEN_CAMERA"; fi
 mkdir -p "$root/target/macos/logs"
 log="$root/target/macos/logs/bench-$tag-$(date +%Y%m%d-%H%M%S).log"
 echo "bench: $* (log: $log)"
-SINDENRS_LOG=$log "$here/run-bundled.sh" -- "$@" > /dev/null 2>&1 &
+CORETRIGGER_LOG=$log "$here/run-bundled.sh" -- "$@" > /dev/null 2>&1 &
 runner=$!
 
 # Wait for the run to finish, but not for the process to exit: if the port close is stuck in

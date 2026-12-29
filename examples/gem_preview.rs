@@ -2,7 +2,7 @@
 //! and listen to without a gun: `cargo run --release --example gem_preview -- DIR`.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 
-use sindenrs::overlay::{draw, gallery, gem, Scene};
+use coretrigger::overlay::{draw, gallery, gem, Scene};
 
 fn main() -> std::io::Result<()> {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| ".".into()));
@@ -56,7 +56,7 @@ fn main() -> std::io::Result<()> {
     std::fs::write(dir.join("scene.ppm"), out)?;
     #[cfg(target_os = "macos")]
     {
-        let [shot, shatter] = sindenrs::sound::effects();
+        let [shot, shatter] = coretrigger::sound::effects();
         std::fs::write(dir.join("shot.wav"), shot)?;
         std::fs::write(dir.join("shatter.wav"), shatter)?;
     }

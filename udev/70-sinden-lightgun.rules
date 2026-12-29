@@ -1,4 +1,4 @@
-# Sinden Lightgun: device access for the sindenrs driver.
+# Sinden Lightgun: device access for the coretrigger driver.
 #
 # Numbered below 73-seat-late.rules so TAG+="uaccess" takes effect (the logged-in seat user
 # gets an ACL on each node); the GROUP fallbacks cover headless use. On NixOS the flake's

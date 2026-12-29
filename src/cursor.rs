@@ -85,7 +85,7 @@ fn enable_background_cursor_control() {
 }
 
 /// Whether this process may post events into other apps. When it may not, this also shows the
-/// system Accessibility prompt and lists Sindenrs there, so one launch is enough to let the user
+/// system Accessibility prompt and lists CoreTrigger there, so one launch is enough to let the user
 /// grant it — the app otherwise never appears in that list and there is nothing to switch on.
 fn accessibility_trusted() -> bool {
     // SAFETY: a static CFStringRef from the framework; we wrap it without taking ownership.
@@ -347,7 +347,7 @@ impl Cursor {
                 accessibility = ax,
                 post_event = post,
                 "synthesised clicks may not reach the game until both grants are on — enable \
-                 Sindenrs under System Settings > Privacy & Security (macOS 27 lists it under \
+                 CoreTrigger under System Settings > Privacy & Security (macOS 27 lists it under \
                  'Device Control and Data Access'); the cursor itself moves without them"
             );
         }

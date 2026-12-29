@@ -1,4 +1,4 @@
-// Sindenrs Settings: the window for setting up the gun. Built by tools/macos/bundle.sh.
+// CoreTrigger Settings: the window for setting up the gun. Built by tools/macos/bundle.sh.
 
 import AppKit
 import SwiftUI
@@ -9,7 +9,7 @@ struct SettingsApp: App {
     @StateObject private var model = Model()
 
     var body: some Scene {
-        Window("Sindenrs", id: "main") {
+        Window("CoreTrigger", id: "main") {
             Root().environmentObject(model)
                 .frame(minWidth: 760, idealWidth: 860, minHeight: 540, idealHeight: 620)
         }

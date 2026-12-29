@@ -85,7 +85,7 @@ tries, it never lost the border and was never more than 0.4 pixels from what a f
 ## Checking it again
 
 - The Settings window's connection reports `proc_ms`, `write_ms` and `age_ms` for each gun with `state`.
-- Every calibration shot's picture is kept in `~/.cache/sindenrs/aim/`. `sindenrs debug replay <folder>` runs
+- Every calibration shot's picture is kept in `~/.cache/coretrigger/aim/`. `coretrigger debug replay <folder>` runs
   the full search over them; it does not exercise the following step.
 - Tests: `daylight_on_the_glass_does_not_move_the_frame`, `a_screen_across_the_room_is_found` and
   `a_frame_on_the_move_is_followed_to_the_same_place_a_search_finds`.
