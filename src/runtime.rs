@@ -299,6 +299,8 @@ pub struct Status {
     /// Frames the camera link delivered truncated or undecodable.
     pub corrupt: u64,
     pub proc_mean: Duration,
+    /// How much of that went on sending the aim to the gun.
+    pub write_mean: Duration,
     pub age_mean: Duration,
     pub events: u64,
     /// When each of the gun's buttons was last seen held, by its bit in the button reports.
@@ -405,6 +407,8 @@ pub fn run_tracker_with(
     let mut n = 0u32;
     let mut found = 0u64;
     let mut proc_sum = Duration::ZERO;
+    let mut write_sum = Duration::ZERO;
+    let mut tracker = crate::vision::plain::Tracker::default();
     let mut age_sum = Duration::ZERO;
     let mut age_n = 0u32;
     let mut last_report = Instant::now();
@@ -492,7 +496,11 @@ pub fn run_tracker_with(
         writes.frame = Duration::ZERO;
         let l = frame.luma;
         flip_luma(l, w, flip);
-        let quad = acquire(l, w, h, &params);
+        let quad = if params.plain {
+            tracker.next(l, w, h, &params)
+        } else {
+            acquire(l, w, h, &params)
+        };
         let mut aim = None;
         let mut view = None;
         // The solve's own aim before the guard and tracker touch it, for the recording.
@@ -620,6 +628,7 @@ pub fn run_tracker_with(
         let _ = parked;
         let proc = t0.elapsed();
         proc_sum += proc;
+        write_sum += writes.frame;
         if let Some(age) = frame.age {
             age_sum += age;
             age_n += 1;
@@ -761,6 +770,7 @@ pub fn run_tracker_with(
             s.last_quad = last_quad.map(|q| q.corners);
             s.clipped = last_quad.is_some_and(|q| q.clipped);
             s.proc_mean = proc_sum / n.max(1);
+            s.write_mean = write_sum / n.max(1);
             s.age_mean = if age_n > 0 {
                 age_sum / age_n
             } else {

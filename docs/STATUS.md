@@ -112,3 +112,38 @@ What is left:
 - Camera contrast is 50 and crushes faint lines to black. Try 20-32 and longer exposures with
   someone holding the gun at the screen.
 - DuckStation's frame timing and run-ahead settings have not been tried.
+
+## Tracking on the MacBook in daylight, 2026-12-29
+
+The full story is in [macbook-tracking.md](macbook-tracking.md).
+
+A calibration failed at 6 of 9 again, for a new reason: a window reflected in the glossy screen, and
+a white monitor beside it. The frame was followed as one bright shape, so it grew whatever touched it.
+
+| Change | Result on the pictures saved that day (three runs, 167 pictures) |
+|--------|--------|
+| The frame is looked for as thin bright lines first (`src/vision/ridge.rs`) | Lost in 1, was 25; that one is not aimed at the screen |
+| Edges go by what most samples agree on, and skip anything much fainter than the frame | Corners were up to 17 pixels off with reflections; now on the frame in every overlay looked at |
+| Thin-line frames may be 64 pixels a side, was 120 | A laptop from further back is found |
+| `state` reports `write_ms`, the time spent sending the aim to the gun | 0.03 ms, so not worth chasing |
+
+Older plain-border runs lose nothing they had and keep the same corners. Average miss against the
+targets did not change (about 1%): that is the hand.
+
+With the gun, same day: 9 of 9 targets in 27 shots with none lost, border in 91% of pictures, mean miss
+0.79% (that morning: 1.26%, then a failure). In 5 minutes of Time Crisis the border was found in 99.9%
+of pictures while aiming; the far left edge, where the window reflects, was hardly visited.
+
+### Processing time
+
+Tracking took 6 ms a picture live and 1.4 ms on saved ones. Timed inside the running driver, all of it was
+the search for the frame, in processor time: macOS puts an app that is not in front on the efficiency
+cores or on slow performance ones. During calibration, in front, the same work took 2 ms. A
+real-time thread policy did not change it; the cursor and serial calls are 0.1 ms together.
+
+So there is less work: `plain::Tracker` measures the frame from where it was, and searches the whole
+picture only when that fails or a side moves unlike the others, and every 30th picture.
+
+- Live, on the desktop with the gun aimed: 1.6-3.0 ms a picture, was 5.4-6.9.
+- On saved pictures moved by up to 10 pixels (1,676 tries): never lost, at most 0.4 pixels from a full search.
+- **Not yet** measured in a game. Picture age is unchanged at 28 ms and is now nearly all of the delay we can see.
